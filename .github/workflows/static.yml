@@ -95,7 +95,7 @@ jobs:
         run: |
           mkdir -p _site/data
           cp index.html _site/index.html
-          cp data/us2y.json data/us5y.json data/us10y.json data/us30y.json data/fed_target.json _site/data/
+          cp data/us2y.json data/us5y.json data/us10y.json data/us30y.json data/fed_target.json data/fomc_decision.json _site/data/
           touch _site/.nojekyll
 
       - name: Configure GitHub Pages
