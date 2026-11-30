@@ -1,11 +1,11 @@
-name: Market Lens - Daily US Treasury 10Y and Pages
+name: Market Lens - Daily US Treasury 2Y 5Y 10Y 30Y and Pages
 
 on:
   push:
     branches: [main]
   workflow_dispatch:
   schedule:
-    # 00:35 UTC = 09:35 Korea Standard Time
+    # 00:35 UTC = 09:35 Korea Standard Time (전일 미국 데이터 확인)
     - cron: '35 0 * * *'
 
 permissions:
@@ -32,45 +32,45 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Fetch official US Treasury 10Y daily observations
+      - name: Fetch official US Treasury 2Y 5Y 10Y 30Y daily observations
         run: python3 update_us10y.py
 
-      # The collector refreshes updated_utc on each run. Avoid committing
-      # a new timestamp when the underlying observations did not change.
-      - name: Preserve data file if observations are unchanged
+      # 수치가 같으면 updated_utc만 변경된 파일은 원본으로 되돌림.
+      - name: Preserve unchanged series files
         run: |
           python3 - <<'PY'
           import json
           import subprocess
           from pathlib import Path
 
-          path = Path('data/us10y.json')
-          previous = subprocess.run(
-              ['git', 'show', 'HEAD:data/us10y.json'],
-              capture_output=True, check=False,
-          )
-          if previous.returncode == 0:
+          for file in ('us2y.json', 'us5y.json', 'us10y.json', 'us30y.json'):
+              path = Path('data') / file
+              previous = subprocess.run(
+                  ['git', 'show', 'HEAD:' + str(path)],
+                  capture_output=True, check=False,
+              )
+              if previous.returncode != 0:
+                  print('New series:', path)
+                  continue
               old_bytes = previous.stdout
-              old_data = json.loads(old_bytes)
-              new_data = json.loads(path.read_text(encoding='utf-8'))
-              if old_data.get('points') == new_data.get('points'):
+              old = json.loads(old_bytes)
+              new = json.loads(path.read_text(encoding='utf-8'))
+              if old.get('points') == new.get('points'):
                   path.write_bytes(old_bytes)
-                  print('No new rate observations; no data commit needed.')
+                  print('Unchanged:', path)
               else:
-                  print('Rate observations changed; will save the new data.')
-          else:
-              print('No previous data file in git; will save the new data.')
+                  print('Updated:', path)
           PY
 
       - name: Commit updated data, if any
         run: |
-          git add data/us10y.json
+          git add data/us2y.json data/us5y.json data/us10y.json data/us30y.json
           if git diff --cached --quiet; then
             echo 'No changes to commit.'
           else
             git -c user.name='github-actions[bot]' \
                 -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
-                commit -m 'data: refresh official US Treasury 10Y'
+                commit -m 'data: refresh US Treasury 2Y 5Y 10Y 30Y'
             git push origin HEAD:main
           fi
 
@@ -78,7 +78,7 @@ jobs:
         run: |
           mkdir -p _site/data
           cp index.html _site/index.html
-          cp data/us10y.json _site/data/us10y.json
+          cp data/us2y.json data/us5y.json data/us10y.json data/us30y.json _site/data/
           touch _site/.nojekyll
 
       - name: Configure GitHub Pages
