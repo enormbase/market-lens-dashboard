@@ -1,0 +1,25 @@
+{
+  "series": "FOMC",
+  "source": "Board of Governors of the Federal Reserve System - FOMC statements",
+  "checked_on": "2026-12-01",
+  "next_scheduled_decision_date": "2026-12-09",
+  "latest_meeting": {
+    "date": "2026-10-28",
+    "action": "hold",
+    "change_bp": 0,
+    "lower": 3.75,
+    "upper": 4.0,
+    "statement_url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20261028a.htm"
+  },
+  "last_change_meeting": {
+    "date": "2026-09-16",
+    "effective_date": "2026-09-17",
+    "action": "hike",
+    "change_bp": 25,
+    "before_lower": 3.5,
+    "before_upper": 3.75,
+    "after_lower": 3.75,
+    "after_upper": 4.0,
+    "statement_url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20260916a.htm"
+  }
+}
