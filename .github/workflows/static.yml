@@ -1,43 +1,94 @@
-# Simple workflow for deploying static content to GitHub Pages
-name: Deploy static content to Pages
+name: Market Lens - Daily US Treasury 10Y and Pages
 
 on:
-  # Runs on pushes targeting the default branch
   push:
-    branches: ["main"]
-
-  # Allows you to run this workflow manually from the Actions tab
+    branches: [main]
   workflow_dispatch:
+  schedule:
+    # 00:35 UTC = 09:35 Korea Standard Time
+    - cron: '35 0 * * *'
 
-# Sets permissions of the GITHUB_TOKEN to allow deployment to GitHub Pages
 permissions:
-  contents: read
+  contents: write
   pages: write
   id-token: write
 
-# Allow only one concurrent deployment, skipping runs queued between the run in-progress and latest queued.
-# However, do NOT cancel in-progress runs as we want to allow these production deployments to complete.
 concurrency:
-  group: "pages"
+  group: market-lens-pages
   cancel-in-progress: false
 
 jobs:
-  # Single deploy job since we're just deploying
-  deploy:
+  update-and-publish:
+    runs-on: ubuntu-latest
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
-    runs-on: ubuntu-latest
     steps:
-      - name: Checkout
+      - name: Check out repository
         uses: actions/checkout@v4
-      - name: Setup Pages
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Fetch official US Treasury 10Y daily observations
+        run: python3 update_us10y.py
+
+      # The collector refreshes updated_utc on each run. Avoid committing
+      # a new timestamp when the underlying observations did not change.
+      - name: Preserve data file if observations are unchanged
+        run: |
+          python3 - <<'PY'
+          import json
+          import subprocess
+          from pathlib import Path
+
+          path = Path('data/us10y.json')
+          previous = subprocess.run(
+              ['git', 'show', 'HEAD:data/us10y.json'],
+              capture_output=True, check=False,
+          )
+          if previous.returncode == 0:
+              old_bytes = previous.stdout
+              old_data = json.loads(old_bytes)
+              new_data = json.loads(path.read_text(encoding='utf-8'))
+              if old_data.get('points') == new_data.get('points'):
+                  path.write_bytes(old_bytes)
+                  print('No new rate observations; no data commit needed.')
+              else:
+                  print('Rate observations changed; will save the new data.')
+          else:
+              print('No previous data file in git; will save the new data.')
+          PY
+
+      - name: Commit updated data, if any
+        run: |
+          git add data/us10y.json
+          if git diff --cached --quiet; then
+            echo 'No changes to commit.'
+          else
+            git -c user.name='github-actions[bot]' \
+                -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+                commit -m 'data: refresh official US Treasury 10Y'
+            git push origin HEAD:main
+          fi
+
+      - name: Prepare public static site
+        run: |
+          mkdir -p _site/data
+          cp index.html _site/index.html
+          cp data/us10y.json _site/data/us10y.json
+          touch _site/.nojekyll
+
+      - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
-      - name: Upload artifact
+
+      - name: Upload site
         uses: actions/upload-pages-artifact@v3
         with:
-          # Upload entire repository
-          path: '.'
-      - name: Deploy to GitHub Pages
+          path: _site
+
+      - name: Deploy site
         id: deployment
-        uses: actions/deploy-pages@v5
+        uses: actions/deploy-pages@v4
