@@ -1,4 +1,4 @@
-name: Market Lens - Daily US Treasury 2Y 5Y 10Y 30Y and Pages
+name: Market Lens - Daily US Treasury and Fed target range and Pages
 
 on:
   push:
@@ -32,6 +32,9 @@ jobs:
       - name: Fetch official US Treasury 2Y 5Y 10Y 30Y daily observations
         run: python3 update_us10y.py
 
+      - name: Fetch official Federal Reserve policy target range (FRED)
+        run: python3 update_fed.py
+
       # Avoid making a commit when only a collection timestamp changes.
       - name: Preserve unchanged series files
         run: |
@@ -57,17 +60,34 @@ jobs:
                   print('Unchanged:', path)
               else:
                   print('Updated:', path)
+
+          # Fed target range dataset uses the same observation-first rule.
+          path = Path('data/fed_target.json')
+          previous = subprocess.run(
+              ['git', 'show', 'HEAD:' + str(path)], capture_output=True, check=False,
+          )
+          if previous.returncode == 0:
+              old_bytes = previous.stdout
+              old = json.loads(old_bytes)
+              new = json.loads(path.read_text(encoding='utf-8'))
+              if old.get('points') == new.get('points'):
+                  path.write_bytes(old_bytes)
+                  print('Unchanged:', path)
+              else:
+                  print('Updated:', path)
+          else:
+              print('New series:', path)
           PY
 
       - name: Commit updated data, if any
         run: |
-          git add data/us2y.json data/us5y.json data/us10y.json data/us30y.json
+          git add data/us2y.json data/us5y.json data/us10y.json data/us30y.json data/fed_target.json
           if git diff --cached --quiet; then
             echo 'No changes to commit.'
           else
             git -c user.name='github-actions[bot]' \
                 -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
-                commit -m 'data: refresh US Treasury 2Y 5Y 10Y 30Y'
+                commit -m 'data: refresh US Treasury and Fed policy range'
             git push origin HEAD:main
           fi
 
@@ -75,7 +95,7 @@ jobs:
         run: |
           mkdir -p _site/data
           cp index.html _site/index.html
-          cp data/us2y.json data/us5y.json data/us10y.json data/us30y.json _site/data/
+          cp data/us2y.json data/us5y.json data/us10y.json data/us30y.json data/fed_target.json _site/data/
           touch _site/.nojekyll
 
       - name: Configure GitHub Pages
