@@ -5,24 +5,21 @@ on:
     branches: [main]
   workflow_dispatch:
   schedule:
-    # 00:35 UTC = 09:35 Korea Standard Time (전일 미국 데이터 확인)
+    # 00:35 UTC = 09:35 Korea Standard Time. GitHub schedules may be delayed.
     - cron: '35 0 * * *'
 
-permissions:
-  contents: write
-  pages: write
-  id-token: write
-
+# Prevent competing Pages deployments, but do not cancel ongoing jobs.
 concurrency:
   group: market-lens-pages
   cancel-in-progress: false
 
 jobs:
-  update-and-publish:
+  update-and-upload:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+    permissions:
+      contents: write
+      pages: write
+      id-token: write
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -35,7 +32,7 @@ jobs:
       - name: Fetch official US Treasury 2Y 5Y 10Y 30Y daily observations
         run: python3 update_us10y.py
 
-      # 수치가 같으면 updated_utc만 변경된 파일은 원본으로 되돌림.
+      # Avoid making a commit when only a collection timestamp changes.
       - name: Preserve unchanged series files
         run: |
           python3 - <<'PY'
@@ -85,10 +82,21 @@ jobs:
         uses: actions/configure-pages@v5
 
       - name: Upload site
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v4
         with:
           path: _site
 
+  deploy:
+    needs: update-and-upload
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - name: Deploy site
         id: deployment
         uses: actions/deploy-pages@v4
