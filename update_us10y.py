@@ -1,128 +1,137 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""미국 재무부 공식 일별 국채금리 3M/2Y/5Y/10Y/30Y 수집.
+"""Market Lens: FRED / Federal Reserve H.15 Treasury constant-maturity yields.
 
-기존 사용법 호환: python3 update_us10y.py
-저장 파일: data/us3m.json, us2y.json, us5y.json, us10y.json, us30y.json
-원자료: https://home.treasury.gov/treasury-daily-interest-rate-xml-feed
-API 키/외부 라이브러리 불필요 (표준 라이브러리만 사용).
+Fetches official FRED graph CSV using curl (works on macOS and GitHub Actions),
+validates ALL five series before publishing any JSON, preserves existing
+JSON files on network or validation failure.
 """
+from __future__ import annotations
+
+import csv
 import datetime as dt
+import io
 import json
 import os
-from pathlib import Path
+import shutil
+import subprocess
 import sys
-import urllib.request
-import xml.etree.ElementTree as ET
+import tempfile
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-DATA = ROOT / 'data'
-BASE = 'https://home.treasury.gov/resource-center/data-chart-center/interest-rates/pages/xml'
-SOURCE_URL = 'https://home.treasury.gov/resource-center/data-chart-center/interest-rates/TextView?type=daily_treasury_yield_curve'
-MATURITIES = {
-    'UST3M': ('BC_3MONTH', 'us3m.json', '3개월물'),
-    'UST2': ('BC_2YEAR', 'us2y.json', '2년물'),
-    'UST5': ('BC_5YEAR', 'us5y.json', '5년물'),
-    'UST10': ('BC_10YEAR', 'us10y.json', '10년물'),
-    'UST30': ('BC_30YEAR', 'us30y.json', '30년물'),
+DATA = ROOT / "data"
+SERIES = {
+    "UST3M": ("DGS3MO", "us3m.json", "3개월"),
+    "UST2": ("DGS2", "us2y.json", "2년"),
+    "UST5": ("DGS5", "us5y.json", "5년"),
+    "UST10": ("DGS10", "us10y.json", "10년"),
+    "UST30": ("DGS30", "us30y.json", "30년"),
 }
+FRED_GRAPH_BASE = "https://fred.stlouisfed.org/graph/fredgraph.csv?id="
+FRED_SERIES_BASE = "https://fred.stlouisfed.org/series/"
+SOURCE = "Federal Reserve Board H.15 via FRED, Federal Reserve Bank of St. Louis"
 
 
-def local(tag):
-    return tag.rsplit('}', 1)[-1]
+def curl_csv(fred_id: str) -> str:
+    if not shutil.which("curl"):
+        raise RuntimeError("curl 실행 프로그램을 찾을 수 없습니다.")
+    url = FRED_GRAPH_BASE + fred_id
+    # The same curl approach that succeeded in the user's macOS terminal.
+    result = subprocess.run(
+        ["curl", "-fLsS", "--connect-timeout", "15", "--max-time", "60",
+         "--retry", "2", url],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        timeout=195,
+        check=False,
+    )
+    if result.returncode != 0:
+        message = result.stderr.decode("utf-8", errors="replace").strip()
+        raise RuntimeError(f"FRED {fred_id} 다운로드 실패 (curl {result.returncode}): {message}")
+    # Validate UTF-8 CSV; never parse an error page as data.
+    return result.stdout.decode("utf-8-sig", errors="strict")
 
 
-def read_year(year):
-    url = f'{BASE}?data=daily_treasury_yield_curve&field_tdr_date_value={year}'
-    req = urllib.request.Request(url, headers={
-        'User-Agent': 'MarketLens-Dashboard/0.4 (Educational prototype)',
-        'Accept': 'application/atom+xml, application/xml, text/xml',
-    })
-    with urllib.request.urlopen(req, timeout=45) as resp:
-        payload = resp.read()
-    root = ET.fromstring(payload)
-    rows = []
-    fields_of_interest = {'NEW_DATE', *(v[0] for v in MATURITIES.values())}
-    for entry in root.iter():
-        if local(entry.tag) != 'entry':
-            continue
-        fields = {local(node.tag): (node.text or '').strip()
-                  for node in entry.iter() if local(node.tag) in fields_of_interest}
-        day = fields.get('NEW_DATE', '')[:10]
+def parse_csv(csv_text: str, fred_id: str, today: dt.date) -> list[dict]:
+    reader = csv.DictReader(io.StringIO(csv_text))
+    if not reader.fieldnames or "observation_date" not in reader.fieldnames or fred_id not in reader.fieldnames:
+        raise ValueError(f"{fred_id}: CSV 열 이름이 예상과 다릅니다. {reader.fieldnames}")
+    start_year = today.year - 5
+    by_date = {}
+    for record in reader:
+        day = (record.get("observation_date") or "").strip()
+        raw = (record.get(fred_id) or "").strip()
+        if not raw or raw == ".":
+            continue  # weekends, holidays, missing observations
         try:
-            dt.date.fromisoformat(day)
+            parsed_day = dt.date.fromisoformat(day)
+            value = float(raw)
         except ValueError:
             continue
-        rates = {}
-        for key, (field, _, _) in MATURITIES.items():
-            try:
-                value = float(fields.get(field, ''))
-            except ValueError:
-                continue
-            if 0 <= value <= 30:
-                rates[key] = value
-        if rates:
-            rows.append((day, rates))
-    if not rows:
-        raise ValueError(f'{year}년 공식 금리 XML이 비어 있거나 형식이 바뀌었습니다.')
-    return rows
-
-
-def collect():
-    year_now = dt.datetime.now(dt.timezone.utc).year
-    # 최초 V1과 마찬가지로 최근 6개 연도의 일별 관측값을 저장.
-    combined = {key: {} for key in MATURITIES}
-    for year in range(year_now - 5, year_now + 1):
-        print(f'{year}년 미국 재무부 3개월·2·5·10·30년물 금리 수집 중...')
-        try:
-            rows = read_year(year)
-        except Exception as exc:
-            # 올해 자료가 누락되면 오래된 값을 최신으로 오인할 수 있으므로 실패.
-            if year == year_now:
-                raise RuntimeError('올해 금리 수집 실패. 기존 파일을 유지합니다.') from exc
-            print(f'  -> 과거 연도 수집 실패: {exc}', file=sys.stderr)
+        if parsed_day.year < start_year or parsed_day > today:
             continue
-        for day, rates in rows:
-            for key, value in rates.items():
-                combined[key][day] = value
-        print(f'  -> {len(rows)}일 확인')
-    now = dt.datetime.now(dt.timezone.utc).isoformat(timespec='seconds')
-    results = {}
-    for key, (_, filename, label) in MATURITIES.items():
-        points = [{'date': d, 'value': v}
-                  for d, v in sorted(combined[key].items())]
-        if len(points) < 100:
-            raise RuntimeError(f'{label} 데이터 부족({len(points)}건). 파일을 저장하지 않습니다.')
-        if points[-1]['date'] < f'{year_now}-01-01':
-            raise RuntimeError(f'{label} 올해 자료 누락. 파일을 저장하지 않습니다.')
-        results[filename] = {
-            'series': key,
-            'source': 'U.S. Department of the Treasury, Daily Treasury Par Yield Curve Rates',
-            'source_url': SOURCE_URL,
-            'updated_utc': now,
-            'as_of': points[-1]['date'],
-            'points': points,
+        if not (0 <= value <= 30):
+            continue
+        by_date[day] = round(value, 5)
+    points = [{"date": date, "value": value} for date, value in sorted(by_date.items())]
+    if len(points) < 100:
+        raise ValueError(f"{fred_id}: 유효한 최근 6개 연도 자료가 부족합니다. ({len(points)}건)")
+    latest = dt.date.fromisoformat(points[-1]["date"])
+    if (today - latest).days > 14:
+        raise ValueError(f"{fred_id}: 최근 관측일이 너무 오래됐습니다 ({latest}).")
+    return points
+
+
+def collect(today: dt.date | None = None) -> dict:
+    today = today or dt.datetime.now(dt.timezone.utc).date()
+    now_utc = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
+    output = {}
+    for series_name, (fred_id, filename, label) in SERIES.items():
+        print(f"FRED H.15 미국 국채 {label}({fred_id}) 수집 중...", flush=True)
+        points = parse_csv(curl_csv(fred_id), fred_id, today)
+        print(f"  검증 완료: {len(points):,}건 / {points[-1]['date']} / {points[-1]['value']:.2f}%", flush=True)
+        output[filename] = {
+            "series": series_name,
+            "source": SOURCE,
+            "source_url": FRED_SERIES_BASE + fred_id,
+            "updated_utc": now_utc,
+            "as_of": points[-1]["date"],
+            "points": points,
         }
-    return results
+    return output
 
 
-def main():
-    # 모든 만기의 데이터를 정상 검증한 뒤에만 파일 저장.
-    results = collect()
-    DATA.mkdir(exist_ok=True)
-    for filename, content in results.items():
-        path = DATA / filename
-        tmp = path.with_suffix(path.suffix + '.tmp')
-        tmp.write_text(json.dumps(content, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
-        os.replace(tmp, path)
-        points = content['points']
-        print(f'성공! {content["series"]}: {len(points):,}개 / {points[-1]["date"]} / {points[-1]["value"]:.2f}% → {path}')
-    print('사이트에서 최신 관측일과 실제 금리값을 확인하세요.')
-
-
-if __name__ == '__main__':
+def save_validated(output: dict) -> None:
+    DATA.mkdir(parents=True, exist_ok=True)
+    staged = {}
     try:
-        main()
+        for name, obj in output.items():
+            with tempfile.NamedTemporaryFile(
+                mode="w", encoding="utf-8", dir=DATA,
+                prefix=".marketlens-", suffix=".tmp", delete=False
+            ) as f:
+                json.dump(obj, f, ensure_ascii=False, separators=(",", ":"))
+                staged[name] = Path(f.name)
+        for name, staged_file in staged.items():
+            os.replace(staged_file, DATA / name)
+            obj = output[name]
+            print(f"저장 완료: data/{name} / {obj['as_of']} / {obj['points'][-1]['value']:.2f}%", flush=True)
+    finally:
+        for path in staged.values():
+            path.unlink(missing_ok=True)
+
+
+def main() -> int:
+    try:
+        output = collect()  # all five valid before writing
+        save_validated(output)
+        print("성공: 미국 국채금리 5종의 공식 FRED H.15 데이터 수집 완료.")
+        return 0
     except Exception as exc:
-        print('오류:', exc, file=sys.stderr)
-        sys.exit(1)
+        print(f"수집 실패: {exc}\n기존 data/us*.json 파일은 유지했습니다.", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

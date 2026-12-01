@@ -29,7 +29,7 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Fetch official US Treasury 3M 2Y 5Y 10Y 30Y daily observations
+      - name: Fetch official H.15 Treasury 3M 2Y 5Y 10Y 30Y via FRED
         id: treasury_rates
         # If Treasury is temporarily unavailable, retain the last verified JSON
         # and continue Fed/SOFR collection and Pages deployment.
@@ -38,7 +38,7 @@ jobs:
 
       - name: Warn when Treasury official feed fails
         if: ${{ steps.treasury_rates.outcome == 'failure' }}
-        run: echo '::warning title=US Treasury feed unavailable::Using last verified Treasury files. Check observation dates and retry the official source.'
+        run: echo '::warning title=FRED H15 feed unavailable::Using last verified Treasury files. Check observation dates and retry FRED.'
 
       - name: Fetch official Federal Reserve policy target range (FRED)
         run: python3 update_fed.py
