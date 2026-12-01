@@ -35,6 +35,11 @@ jobs:
       - name: Fetch official Federal Reserve policy target range (FRED)
         run: python3 update_fed.py
 
+      - name: Fetch official SOFR daily observations (New York Fed)
+        # Preserve previous verified SOFR JSON if the source is temporarily unavailable.
+        continue-on-error: true
+        run: python3 update_sofr.py
+
       - name: Fetch official FOMC statement and meeting result (Fed cross-check)
         # A new FOMC decision can precede the new effective-date FRED observation;
         # keep the previous verified snapshot, and allow Treasury/Fed deployment.
@@ -49,8 +54,13 @@ jobs:
           import subprocess
           from pathlib import Path
 
-          for file in ('us2y.json', 'us5y.json', 'us10y.json', 'us30y.json'):
+          for file in ('us2y.json', 'us5y.json', 'us10y.json', 'us30y.json', 'sofr.json'):
               path = Path('data') / file
+              if not path.exists():
+                  if file == 'sofr.json':
+                      print('Optional SOFR file not yet available; skip unchanged-series check')
+                      continue
+                  raise FileNotFoundError(path)
               previous = subprocess.run(
                   ['git', 'show', 'HEAD:' + str(path)],
                   capture_output=True, check=False,
@@ -88,6 +98,7 @@ jobs:
       - name: Commit updated data, if any
         run: |
           git add data/us2y.json data/us5y.json data/us10y.json data/us30y.json data/fed_target.json data/fomc_decision.json
+          if [ -f data/sofr.json ]; then git add data/sofr.json; fi
           if git diff --cached --quiet; then
             echo 'No changes to commit.'
           else
@@ -102,6 +113,7 @@ jobs:
           mkdir -p _site/data
           cp index.html _site/index.html
           cp data/us2y.json data/us5y.json data/us10y.json data/us30y.json data/fed_target.json data/fomc_decision.json _site/data/
+          if [ -f data/sofr.json ]; then cp data/sofr.json _site/data/; fi
           touch _site/.nojekyll
 
       - name: Configure GitHub Pages
