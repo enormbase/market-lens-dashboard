@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""미국 재무부 공식 일별 국채금리 2Y/5Y/10Y/30Y 수집.
+"""미국 재무부 공식 일별 국채금리 3M/2Y/5Y/10Y/30Y 수집.
 
 기존 사용법 호환: python3 update_us10y.py
-저장 파일: data/us2y.json, us5y.json, us10y.json, us30y.json
+저장 파일: data/us3m.json, us2y.json, us5y.json, us10y.json, us30y.json
 원자료: https://home.treasury.gov/treasury-daily-interest-rate-xml-feed
 API 키/외부 라이브러리 불필요 (표준 라이브러리만 사용).
 """
@@ -20,6 +20,7 @@ DATA = ROOT / 'data'
 BASE = 'https://home.treasury.gov/resource-center/data-chart-center/interest-rates/pages/xml'
 SOURCE_URL = 'https://home.treasury.gov/resource-center/data-chart-center/interest-rates/TextView?type=daily_treasury_yield_curve'
 MATURITIES = {
+    'UST3M': ('BC_3MONTH', 'us3m.json', '3개월물'),
     'UST2': ('BC_2YEAR', 'us2y.json', '2년물'),
     'UST5': ('BC_5YEAR', 'us5y.json', '5년물'),
     'UST10': ('BC_10YEAR', 'us10y.json', '10년물'),
@@ -72,7 +73,7 @@ def collect():
     # 최초 V1과 마찬가지로 최근 6개 연도의 일별 관측값을 저장.
     combined = {key: {} for key in MATURITIES}
     for year in range(year_now - 5, year_now + 1):
-        print(f'{year}년 미국 재무부 2·5·10·30년물 금리 수집 중...')
+        print(f'{year}년 미국 재무부 3개월·2·5·10·30년물 금리 수집 중...')
         try:
             rows = read_year(year)
         except Exception as exc:

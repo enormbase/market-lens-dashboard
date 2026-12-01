@@ -29,7 +29,7 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Fetch official US Treasury 2Y 5Y 10Y 30Y daily observations
+      - name: Fetch official US Treasury 3M 2Y 5Y 10Y 30Y daily observations
         run: python3 update_us10y.py
 
       - name: Fetch official Federal Reserve policy target range (FRED)
@@ -54,7 +54,7 @@ jobs:
           import subprocess
           from pathlib import Path
 
-          for file in ('us2y.json', 'us5y.json', 'us10y.json', 'us30y.json', 'sofr.json'):
+          for file in ('us3m.json', 'us2y.json', 'us5y.json', 'us10y.json', 'us30y.json', 'sofr.json'):
               path = Path('data') / file
               if not path.exists():
                   if file == 'sofr.json':
@@ -97,7 +97,7 @@ jobs:
 
       - name: Commit updated data, if any
         run: |
-          git add data/us2y.json data/us5y.json data/us10y.json data/us30y.json data/fed_target.json data/fomc_decision.json
+          git add data/us3m.json data/us2y.json data/us5y.json data/us10y.json data/us30y.json data/fed_target.json data/fomc_decision.json
           if [ -f data/sofr.json ]; then git add data/sofr.json; fi
           if git diff --cached --quiet; then
             echo 'No changes to commit.'
@@ -112,7 +112,7 @@ jobs:
         run: |
           mkdir -p _site/data
           cp index.html _site/index.html
-          cp data/us2y.json data/us5y.json data/us10y.json data/us30y.json data/fed_target.json data/fomc_decision.json _site/data/
+          cp data/us3m.json data/us2y.json data/us5y.json data/us10y.json data/us30y.json data/fed_target.json data/fomc_decision.json _site/data/
           if [ -f data/sofr.json ]; then cp data/sofr.json _site/data/; fi
           touch _site/.nojekyll
 
