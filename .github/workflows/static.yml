@@ -40,6 +40,33 @@ jobs:
         if: ${{ steps.treasury_rates.outcome == 'failure' }}
         run: echo '::warning title=FRED H15 feed unavailable::Using last verified Treasury files. Check observation dates and retry FRED.'
 
+      - name: Build official US yield curve (11 tenors)
+        continue-on-error: true
+        run: python3 update_curve_us.py
+      - name: Build official Japan yield curve (9 tenors)
+        continue-on-error: true
+        run: python3 update_curve_jp.py
+      - name: Build official Korea yield curve (8 tenors)
+        id: kr_curve
+        continue-on-error: true
+        env:
+          ECOS_API_KEY: ${{ secrets.ECOS_API_KEY }}
+        run: |
+          if [ -z "${ECOS_API_KEY:-}" ]; then
+            echo '::warning title=ECOS key missing::Add repository secret ECOS_API_KEY; previous Korea data will be kept.'
+            exit 1
+          fi
+          python3 update_curve_kr.py --collect
+
+      - name: Warn when Korea yield curve update fails
+        if: ${{ steps.kr_curve.outcome == 'failure' }}
+        run: echo '::warning title=KR curve refresh failed::Keeping the last verified Korea data. Check the API key and collector logs.'
+
+      - name: Warn if curve data missing
+        run: |
+          if [ ! -f data/curve_us.json ]; then echo "::warning title=US curve not ready::Check update_curve_us.py output"; fi
+          if [ ! -f data/curve_jp.json ]; then echo "::warning title=JP curve not ready::Check update_curve_jp.py output"; fi
+
       - name: Fetch official Federal Reserve policy target range (FRED)
         run: python3 update_fed.py
 
@@ -107,6 +134,9 @@ jobs:
         run: |
           git add data/us3m.json data/us2y.json data/us5y.json data/us10y.json data/us30y.json data/fed_target.json data/fomc_decision.json
           if [ -f data/sofr.json ]; then git add data/sofr.json; fi
+          for curve in data/curve_us.json data/curve_jp.json data/curve_kr.json; do
+            if [ -f "$curve" ]; then git add "$curve"; fi
+          done
           if git diff --cached --quiet; then
             echo 'No changes to commit.'
           else
@@ -122,6 +152,11 @@ jobs:
           cp index.html _site/index.html
           cp data/us3m.json data/us2y.json data/us5y.json data/us10y.json data/us30y.json data/fed_target.json data/fomc_decision.json _site/data/
           if [ -f data/sofr.json ]; then cp data/sofr.json _site/data/; fi
+          mkdir -p _site/assets
+          cp assets/yield_analysis.css assets/yield_analysis.js _site/assets/
+          for curve in data/curve_us.json data/curve_jp.json data/curve_kr.json; do
+            if [ -f "$curve" ]; then cp "$curve" _site/data/; fi
+          done
           touch _site/.nojekyll
 
       - name: Configure GitHub Pages

@@ -1,0 +1,50 @@
+/* Market Lens V4.9 - own yield-analysis design, independent of reference sites */
+#ml-rate-tools{margin-top:17px;padding:22px 24px;border:1px solid var(--line,#e8ecf4);border-radius:17px;background:#fff;box-shadow:0 10px 30px rgba(39,57,91,.035)}
+#ml-rate-tools[hidden]{display:none!important}
+.ml-tool-top{display:flex;align-items:center;justify-content:space-between;gap:15px;flex-wrap:wrap;margin-bottom:13px}
+.ml-tool-title{font-size:17px;font-weight:850;color:var(--ink,#17243a)}
+.ml-tool-sub{font-size:12px;color:#8a99ad;line-height:1.7;margin-top:5px}
+.ml-tool-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.ml-tool-btn{appearance:none;text-align:left;background:#f8faff;border:1px solid #e3eaf5;border-radius:12px;padding:17px 18px;cursor:pointer;color:#243853;transition:background .15s,border-color .15s}
+.ml-tool-btn:hover{background:#f1f6ff;border-color:#b8c8e1}
+.ml-tool-btn strong{font-size:14px;display:block;margin-bottom:7px}.ml-tool-btn span{font-size:12px;color:#7a8aa2;line-height:1.55;display:block}
+#ml-analysis-cover{position:fixed;inset:0;z-index:90;background:rgba(19,38,67,.48);display:none;justify-content:center;align-items:center;padding:18px}
+#ml-analysis-cover.open{display:flex}
+.ml-analysis-dialog{background:white;border-radius:18px;width:min(980px,100%);max-height:min(92vh,1050px);overflow:auto;box-shadow:0 26px 75px rgba(22,42,76,.24);color:#17243a;position:relative}
+.ml-analysis-head{position:sticky;top:0;z-index:2;display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:24px 29px 18px;background:rgba(255,255,255,.97);backdrop-filter:blur(10px);border-bottom:1px solid #e8edf4}
+.ml-analysis-kicker{font-size:11px;font-weight:800;color:#6f87b2;margin-bottom:7px}
+.ml-analysis-head h2{margin:0;font-size:23px;letter-spacing:-.8px}.ml-analysis-head p{margin:7px 0 0;font-size:12px;color:#8191a5}
+.ml-analysis-close{background:white;border:1px solid #e0e6ef;border-radius:10px;height:38px;width:38px;font-size:24px;color:#71829b;cursor:pointer;flex:none}
+.ml-analysis-body{padding:21px 29px 32px}
+.ml-tabs,.ml-options{display:flex;flex-wrap:wrap;gap:7px;margin-bottom:17px}
+.ml-tabs button,.ml-options button{background:#fff;border:1px solid #e1e6f0;color:#60728e;border-radius:9px;padding:9px 14px;font-size:12px;font-weight:750;cursor:pointer}
+.ml-tabs button[aria-pressed="true"],.ml-options button[aria-pressed="true"]{background:#394f82;color:#fff;border-color:#394f82}
+.ml-tabs{border-bottom:1px solid #e7ecf4;padding-bottom:16px;margin-bottom:20px}
+.ml-panel-subhead{color:#7c8da4;font-size:12px;line-height:1.8;margin:-8px 0 15px}
+.ml-kpi-row{display:grid;grid-template-columns:1.1fr 1fr;gap:12px;margin:12px 0 16px}
+.ml-kpi{background:#f8faff;border:1px solid #e7edf5;border-radius:12px;padding:17px 19px;min-width:0}
+.ml-kpi-label{font-size:11px;color:#7b8ba4;font-weight:650;margin-bottom:8px}
+.ml-kpi-big{font-size:29px;letter-spacing:-.7px;font-weight:850;line-height:1.2;white-space:nowrap}
+.ml-kpi-big small{font-size:14px;font-weight:700;color:#6e819b}
+.ml-kpi-detail{font-size:12px;color:#64758f;line-height:1.7;margin-top:7px}
+.ml-chart-box{border:1px solid #e4eaf3;border-radius:14px;padding:17px 16px;margin-top:14px}
+.ml-chart-head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+.ml-chart-title{font-size:15px;font-weight:800}.ml-chart-caption{font-size:11px;color:#99a6b8}
+.ml-chart-wrap{position:relative;width:100%;overflow:hidden}
+.ml-chart-wrap svg{width:100%;height:auto;display:block;overflow:visible;touch-action:pan-y}
+.ml-chart-tip{display:none;position:absolute;min-width:145px;max-width:230px;top:18px;background:#fff;border:1px solid #dce5f0;padding:11px 13px;border-radius:10px;box-shadow:0 10px 24px #1e345624;pointer-events:none;z-index:3;font-size:11px;line-height:1.7;white-space:nowrap}
+.ml-legend{display:flex;flex-wrap:wrap;align-items:center;gap:16px;margin-top:10px;font-size:11px;color:#72829a}
+.ml-legend i{display:inline-block;width:21px;height:3px;background:#276bb2;vertical-align:middle;margin-right:5px}
+.ml-analysis-section{border-top:1px solid #e9edf5;margin-top:24px;padding-top:20px}
+.ml-analysis-section h3{margin:0 0 10px;font-size:15px}.ml-analysis-section p{font-size:13px;line-height:1.85;color:#65748c;margin:5px 0}
+.ml-formula{background:#f5f8fc;border-radius:9px;padding:12px 15px;font-size:12px;line-height:1.8;color:#435b80;margin-top:11px}
+.ml-mini-table{width:100%;border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums}
+.ml-mini-table th{color:#8290a5;font-weight:750;font-size:11px;text-align:right;border-bottom:1px solid #dfe6ef;padding:12px 9px}
+.ml-mini-table th:first-child,.ml-mini-table td:first-child{text-align:left}
+.ml-mini-table td{padding:11px 9px;border-bottom:1px solid #edf1f7;text-align:right}
+.ml-mini-table tr:last-child td{border-bottom:0}
+.ml-neg{color:#286cb8}.ml-pos{color:#da4b57}.ml-muted{color:#8b99ad}.ml-curve-note{font-size:11px;color:#8998ae;line-height:1.75;margin-top:13px}
+.ml-pending{background:#f6f9fd;border:1px dashed #c9d5e5;border-radius:13px;padding:26px;font-size:13px;line-height:1.9;color:#536b8e}
+.ml-loading{padding:36px 12px;text-align:center;font-size:13px;color:#7488a8}
+.ml-source-link{font-size:12px;color:#3567ad;text-decoration:underline;text-underline-offset:3px}
+@media(max-width:680px){#ml-rate-tools{padding:16px}.ml-tool-grid,.ml-kpi-row{grid-template-columns:1fr}.ml-analysis-dialog{max-height:95vh}.ml-analysis-head{padding:18px}.ml-analysis-body{padding:16px}.ml-analysis-head h2{font-size:19px}.ml-kpi-big{font-size:25px}.ml-chart-box{padding:12px 7px}.ml-mini-table{font-size:11px}.ml-mini-table th,.ml-mini-table td{padding:10px 5px}}

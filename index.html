@@ -37,6 +37,7 @@
 .ml-fed-hover-tooltip{display:none;position:absolute;z-index:8;pointer-events:none;max-width:270px;white-space:nowrap;padding:9px 11px;border-radius:7px;background:rgba(24,38,61,.94);color:white;font-size:12px;box-shadow:0 6px 16px rgba(0,0,0,.14);}
 
 </style>
+<link rel="stylesheet" href="assets/yield_analysis.css" />
 </head>
 <body>
 <header class="topbar"><div class="top-inner"><a href="#home" class="logo" onclick="navigate('home');return false"><span class="logo-ico">↗</span>마켓렌즈 <small>MARKET LENS</small></a><nav class="nav" aria-label="메인 메뉴"><button data-nav="home" class="nav-btn active" onclick="navigate('home')">홈</button><button data-nav="sectors" class="nav-btn" onclick="navigate('sectors')">8개 분야 통합</button><button data-nav="compare" class="nav-btn" onclick="navigate('compare')">비교</button><button data-nav="news" class="nav-btn" onclick="navigate('news')">뉴스 및 속보</button></nav><div class="head-right"><button class="search-shortcut" onclick="openSelector('browse')">⌕ <span class="hide-mobile">지표 검색</span> <span class="kbd">/</span></button><span class="avatar">M</span></div></div></header>
@@ -634,5 +635,6 @@ async function loadOfficialFomcDecision(){
 loadOfficialFomcDecision();
 
 </script>
+<script src="assets/yield_analysis.js"></script>
 </body>
 </html>
