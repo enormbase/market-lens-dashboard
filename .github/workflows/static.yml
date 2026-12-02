@@ -67,6 +67,21 @@ jobs:
           if [ ! -f data/curve_us.json ]; then echo "::warning title=US curve not ready::Check update_curve_us.py output"; fi
           if [ ! -f data/curve_jp.json ]; then echo "::warning title=JP curve not ready::Check update_curve_jp.py output"; fi
 
+      # The same ECOS_API_KEY secret also serves the BOK base-rate collector.
+      - name: Fetch official Bank of Korea base rate (ECOS 722Y001)
+        id: bok_rate
+        continue-on-error: true
+        env:
+          ECOS_API_KEY: ${{ secrets.ECOS_API_KEY }}
+        run: |
+          if [ -z "${ECOS_API_KEY:-}" ]; then
+            echo '::warning title=BOK base rate key missing::Keep previous verified policy-rate data.'
+            exit 1
+          fi
+          python3 update_bok_rate.py
+      - name: Warn when BOK base rate refresh fails
+        if: ${{ steps.bok_rate.outcome == 'failure' }}
+        run: echo '::warning title=BOK base rate refresh failed::Existing verified base rate is retained. Check ECOS connection.'
       - name: Fetch official Federal Reserve policy target range (FRED)
         run: python3 update_fed.py
 
@@ -133,6 +148,7 @@ jobs:
       - name: Commit updated data, if any
         run: |
           git add data/us3m.json data/us2y.json data/us5y.json data/us10y.json data/us30y.json data/fed_target.json data/fomc_decision.json
+          if [ -f data/bok_rate.json ]; then git add data/bok_rate.json; fi
           if [ -f data/sofr.json ]; then git add data/sofr.json; fi
           for curve in data/curve_us.json data/curve_jp.json data/curve_kr.json; do
             if [ -f "$curve" ]; then git add "$curve"; fi
@@ -152,8 +168,10 @@ jobs:
           cp index.html _site/index.html
           cp data/us3m.json data/us2y.json data/us5y.json data/us10y.json data/us30y.json data/fed_target.json data/fomc_decision.json _site/data/
           if [ -f data/sofr.json ]; then cp data/sofr.json _site/data/; fi
+           cp data/bok_decision.json _site/data/
+           if [ -f data/bok_rate.json ]; then cp data/bok_rate.json _site/data/; fi
           mkdir -p _site/assets
-          cp assets/yield_analysis.css assets/yield_analysis.js assets/kr_treasury_live.js _site/assets/ && test -s _site/assets/kr_treasury_live.js && grep -q 'assets/kr_treasury_live.js' _site/index.html
+          cp assets/yield_analysis.css assets/yield_analysis.js assets/kr_treasury_live.js assets/bok_policy_live.js _site/assets/ && test -s _site/assets/kr_treasury_live.js && test -s _site/assets/bok_policy_live.js && grep -q 'assets/kr_treasury_live.js' _site/index.html && grep -q 'assets/bok_policy_live.js' _site/index.html
           for curve in data/curve_us.json data/curve_jp.json data/curve_kr.json; do
             if [ -f "$curve" ]; then cp "$curve" _site/data/; fi
           done
