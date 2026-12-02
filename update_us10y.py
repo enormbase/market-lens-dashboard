@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
+# MARKETLENS_US_FRESHNESS_GUARD_V1: cross-tenor observation-day audit and selective retry
 """Market Lens: FRED / Federal Reserve H.15 Treasury constant-maturity yields.
 
 Fetches official FRED graph CSV using curl (works on macOS and GitHub Actions),
@@ -33,14 +34,21 @@ FRED_SERIES_BASE = "https://fred.stlouisfed.org/series/"
 SOURCE = "Federal Reserve Board H.15 via FRED, Federal Reserve Bank of St. Louis"
 
 
-def curl_csv(fred_id: str) -> str:
+def curl_csv(fred_id: str, *, refresh: bool = False) -> str:
     if not shutil.which("curl"):
         raise RuntimeError("curl 실행 프로그램을 찾을 수 없습니다.")
     url = FRED_GRAPH_BASE + fred_id
-    # The same curl approach that succeeded in the user's macOS terminal.
+    command = [
+        "curl", "-fLsS", "--connect-timeout", "15", "--max-time", "60",
+        "--retry", "2"
+    ]
+    if refresh:
+        # Request a fresh response. A CDN may still serve cached content;
+        # therefore always validate actual observation dates after retry.
+        command.extend(["-H", "Cache-Control: no-cache", "-H", "Pragma: no-cache"])
+    command.append(url)
     result = subprocess.run(
-        ["curl", "-fLsS", "--connect-timeout", "15", "--max-time", "60",
-         "--retry", "2", url],
+        command,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         timeout=195,
@@ -49,9 +57,7 @@ def curl_csv(fred_id: str) -> str:
     if result.returncode != 0:
         message = result.stderr.decode("utf-8", errors="replace").strip()
         raise RuntimeError(f"FRED {fred_id} 다운로드 실패 (curl {result.returncode}): {message}")
-    # Validate UTF-8 CSV; never parse an error page as data.
     return result.stdout.decode("utf-8-sig", errors="strict")
-
 
 def parse_csv(csv_text: str, fred_id: str, today: dt.date) -> list[dict]:
     reader = csv.DictReader(io.StringIO(csv_text))
@@ -99,8 +105,73 @@ def collect(today: dt.date | None = None) -> dict:
             "as_of": points[-1]["date"],
             "points": points,
         }
-    return output
 
+    # Never regress a series if the new FRED CSV is older than an existing
+    # verified local JSON (temporary CDN cache / source consistency issue).
+    for series_name, (_, filename, label) in SERIES.items():
+        path = DATA / filename
+        if not path.is_file():
+            continue
+        try:
+            previous = json.loads(path.read_text(encoding="utf-8"))
+            prior_points = previous.get("points")
+            if (previous.get("series") != series_name or
+                    not isinstance(prior_points, list) or len(prior_points) < 100 or
+                    not isinstance(prior_points[-1], dict)):
+                continue
+            prior_date = prior_points[-1].get("date")
+            if previous.get("as_of") != prior_date or not isinstance(prior_date, str):
+                continue
+            parsed_date = dt.date.fromisoformat(prior_date)
+            if parsed_date > today:
+                continue
+            if prior_date > output[filename]["as_of"]:
+                output[filename] = previous
+                print(f"::warning title=US Treasury rollback prevented::"
+                      f"{label}({filename}): 이번 FRED 응답이 기존 관측일보다 오래되어 "
+                      f"{prior_date} 자료를 유지합니다.", flush=True)
+        except (ValueError, TypeError, OSError, json.JSONDecodeError) as exc:
+            print(f"기존 {filename} 검증 불가: {exc}. 새 공식 자료를 사용합니다.", flush=True)
+
+    # A common observation day normally exists for H.15 maturities. When one
+    # or more series lag, retry ONLY those maturities using no-cache headers.
+    newest = max(obj["as_of"] for obj in output.values())
+    behind = [(fred_id, filename, label)
+              for fred_id, filename, label in SERIES.values()
+              if output[filename]["as_of"] < newest]
+    if behind:
+        print(f"미국 국채 최신 관측일 불일치: 최선두 {newest}; "
+              f"지연 만기 {', '.join(label for _, _, label in behind)} 재조회", flush=True)
+    for fred_id, filename, label in behind:
+        try:
+            points = parse_csv(curl_csv(fred_id, refresh=True), fred_id, today)
+            candidate_date = points[-1]["date"]
+            if candidate_date >= output[filename]["as_of"]:
+                output[filename] = {
+                    **output[filename],
+                    "points": points,
+                    "as_of": candidate_date,
+                    "updated_utc": now_utc,
+                }
+            print(f"  재조회 {label}: {output[filename]['as_of']} "
+                  f"/ {output[filename]['points'][-1]['value']:.2f}%", flush=True)
+        except Exception as exc:
+            # Valid first-pass observations remain usable; do not lose them.
+            print(f"  재조회 {label} 실패: {exc}. 최초 검증 자료 유지.", flush=True)
+
+    final_dates = {filename: obj["as_of"] for filename, obj in output.items()}
+    if len(set(final_dates.values())) > 1:
+        details = ", ".join(
+            f"{label}={final_dates[filename]}"
+            for _, filename, label in SERIES.values()
+        )
+        print(f"::warning title=FRED H15 observation dates differ::"
+              f"미국 국채 만기별 최신 관측일 불일치(재조회 후에도 유지): {details}. "
+              f"공식값을 유지하며 날짜를 임의로 맞추지 않았습니다.", flush=True)
+    else:
+        print(f"미국 국채 5종 공통 최신 관측일 확인: "
+              f"{next(iter(final_dates.values()))}", flush=True)
+    return output
 
 def save_validated(output: dict) -> None:
     DATA.mkdir(parents=True, exist_ok=True)
