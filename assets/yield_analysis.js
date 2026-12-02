@@ -187,8 +187,10 @@ function miniCurveShape(type){const paths={normal:'M8 56 C38 53 59 34 110 12',fl
 }
 function curveEducation(country){return `<details class="ml-v410-education"><summary>수익률곡선의 3가지 형태와 금리 변화 읽는 법 <span>펼쳐 보기</span></summary>
  <div class="ml-v410-shapes"><article>${miniCurveShape('normal')}<b>우상향형</b><p>장기금리가 단기금리보다 높습니다. 예상 단기금리 경로와 기간프리미엄 등이 영향을 줍니다.</p></article><article>${miniCurveShape('flat')}<b>평탄형</b><p>장단기 금리차가 작습니다. 정책 전망 또는 장기채 수급 변화 등 다양한 상황에서 나타납니다.</p></article><article>${miniCurveShape('inverted')}<b>역전형</b><p>단기금리가 장기금리보다 높습니다. 금리 인하 기대·경기 둔화 우려와 연관될 수 있지만 침체가 확정된 것은 아닙니다.</p></article></div>
- <h4>이전 관측일과 비교한다면?</h4>
- <div class="ml-v410-defgrid"><p><b>Steepening</b> — 장단기 금리차가 커지며 대표 구간이 가팔라짐</p><p><b>Flattening</b> — 장단기 금리차가 작아지며 대표 구간이 평탄해짐</p><p><b>Bull / Bear</b> — 채권금리 하락 / 상승. 채권가격은 금리와 반대 방향으로 움직이는 경향이 있음</p><p><b>혼합 변동</b> — 단기와 장기 금리가 서로 다른 방향으로 움직이면 단일 Bull/Bear 유형에 억지로 넣지 않음</p></div>
+ <h4>금리가 어느 방향으로, 얼마나 움직였을까?</h4>
+ <p class="ml-v410-explain-lead">수익률곡선의 변화는 <b>① 장기금리와 단기금리의 차이</b>, <b>② 두 금리가 오르거나 내린 방향</b>을 나눠 보면 이해하기 쉽습니다.</p>
+ <div class="ml-v410-defgrid"><p><b>① Steepening — 장단기 금리차 확대</b>장기금리에서 단기금리를 뺀 값이 더 커진다는 뜻입니다. 장기금리가 더 크게 오르거나, 단기금리가 더 크게 내려도 발생할 수 있어요.<small class="ml-v410-explain-example">예: 10년−2년 금리차가 +0.5%p → +1.0%p</small></p><p><b>② Flattening — 장단기 금리차 축소</b>장기금리에서 단기금리를 뺀 값이 줄어드는 변화입니다. 보통 우상향 곡선에서는 기울기가 완만해져요.<small class="ml-v410-explain-example">예: 10년−2년 금리차가 +1.0%p → +0.5%p</small></p><p><b>③ Bull / Bear — 금리의 상승·하락 방향</b><strong>Bull</strong>은 국채금리가 전반적으로 내리는 움직임, <strong>Bear</strong>는 전반적으로 오르는 움직임을 말합니다. 기존 채권의 가격은 일반적으로 금리와 반대 방향으로 움직여요.<small class="ml-v410-explain-example">예: 금리가 함께 내리면서 금리차가 커지면 Bull Steepening</small></p><p><b>④ 혼합 변동 — 장기·단기금리 방향이 다를 때</b>예를 들어 단기금리는 내려가고 장기금리는 올라갈 수도 있습니다. 이때도 금리차는 계산할 수 있지만, 전체 금리가 한 방향으로 움직였다고 보기 어려우므로 Bull/Bear로 단정하지 않아요.<small class="ml-v410-explain-example">예: 2년물 −5bp, 10년물 +3bp → 금리차 +8bp</small></p></div>
+ <p class="ml-v410-explain-caution">※ 이미 장단기 금리가 역전되어 금리차가 음수인 경우에는 주의가 필요합니다. 예를 들어 −1.0%p → −0.5%p는 역전 폭이 줄어든 것이고, −0.5%p → −1.0%p는 역전이 심해진 것입니다. '가팔라짐/평탄해짐'만으로 해석하지 마세요.</p>
  <p class="ml-v410-small">미국 H.15 수익률은 고정만기 국채수익률(CMT)로, 특정 개별 국채 한 종목의 체결 수익률과 동일하지 않을 수 있습니다. 국가별 산출 방식도 서로 다릅니다.</p>
  </details>`}
 function svgCurve(now,base,tenors){const W=880,H=300,L=64,R=851,T=22,B=254,keys=tenors;

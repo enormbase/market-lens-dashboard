@@ -98,3 +98,10 @@
 .ml-breakdown-result b{color:#235b9c}
 @media(max-width:960px){.ml-v410-groups{grid-template-columns:1fr}}
 @media(max-width:680px){.ml-v410-shapes,.ml-v410-stats{grid-template-columns:1fr}.ml-breakdown-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.ml-breakdown-grid .ml-breakdown-result{grid-column:1/-1}.ml-v410-defgrid{grid-template-columns:1fr}.ml-v410-analysis-row{grid-template-columns:minmax(0,1.3fr) 65px 74px 64px!important;gap:6px}.ml-v410-mini svg{height:25px}.ml-v410-analysis-row .metric-value,.ml-v410-analysis-row .metric-chg{font-size:10px}.ml-v410-concept,.ml-v410-auto{padding:13px}}
+
+/* V4.10 education: beginner-friendly yield-curve movement guide */
+.ml-v410-explain-lead{font-size:12px;line-height:1.8;color:#536981;margin:0 0 12px}
+.ml-v410-defgrid p{padding:14px 15px;font-size:12px;line-height:1.8}
+.ml-v410-defgrid p>b{display:block;margin-bottom:7px;font-size:12px;color:#30486b}
+.ml-v410-explain-example{display:block;margin-top:8px;color:#536f99;font-size:11px;line-height:1.7}
+.ml-v410-explain-caution{margin-top:10px;font-size:11px;line-height:1.8;color:#7b8ba2}
