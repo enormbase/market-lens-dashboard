@@ -36,6 +36,17 @@
 .detail-chart{position:relative;}
 .ml-fed-hover-tooltip{display:none;position:absolute;z-index:8;pointer-events:none;max-width:270px;white-space:nowrap;padding:9px 11px;border-radius:7px;background:rgba(24,38,61,.94);color:white;font-size:12px;box-shadow:0 6px 16px rgba(0,0,0,.14);}
 
+
+/* Market Lens V4.11 government bond detail: shared for all countries. */
+.ml-gov-rate{margin:23px 0 17px}.ml-gov-head{display:flex;flex-direction:column;align-items:flex-start;gap:4px;margin-bottom:17px}
+.ml-gov-current-label{font-size:12px;color:#7b8ba2;font-weight:750}.ml-gov-head strong{font-size:34px;letter-spacing:-1.1px;line-height:1.2}
+.ml-gov-head small{font-size:15px;color:#8696ab;font-weight:750;margin-left:5px}
+.ml-gov-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px;padding-top:15px;border-top:1px solid #edf1f6}
+.ml-gov-change{display:flex;flex-direction:column;align-items:flex-start;gap:5px;min-width:0}
+.ml-gov-label{font-size:12px;font-weight:750;color:#7d8ba1}.ml-gov-change b{font-size:21px;line-height:1.25;font-variant-numeric:tabular-nums}
+.ml-gov-change small{font-size:13px;font-weight:750}.ml-gov-date{font-size:10px;color:#98a5b7}
+.ml-gov-foot{margin:13px 0 0;color:#8491a4;font-size:11px;line-height:1.7}
+@media(max-width:500px){.ml-gov-grid{grid-template-columns:1fr;gap:15px}.ml-gov-change+.ml-gov-change{padding-top:13px;border-top:1px solid #edf1f6}}
 </style>
 <link rel="stylesheet" href="assets/yield_analysis.css" />
 </head>
@@ -183,7 +194,7 @@ function lastDiff(d){const s=seriesFor(d),p=s[s.length-2].value;return {delta:d.
 // V4.1: concise change labels for home and indicator lists.
 // Different indicator families have different meaningful units.
 // The detailed view keeps the underlying absolute + relative change values.
-const LIST_CHANGE_OVERRIDES={UST3M:'pct',UST2:'pct',UST5:'pct',UST10:'pct',UST30:'pct',DXY:'pct'};
+const LIST_CHANGE_OVERRIDES={UST3M:'pct',UST2:'pct',UST5:'pct',UST10:'pct',UST30:'pct',KTB2:'pct',KTB3:'pct',KTB5:'pct',KTB10:'pct',KTB30:'pct',DXY:'pct'};
 function listChangeMode(d){
   if(LIST_CHANGE_OVERRIDES[d.id])return LIST_CHANGE_OVERRIDES[d.id];
   if(d.cat==='금리·채권·신용시장'&&d.unit==='%')return 'bp';
@@ -470,6 +481,42 @@ function installFedHover(points){
   svg.addEventListener('mouseleave',()=>{tooltip.style.display='none';});
 }
 
+
+/* Market Lens V4.11 — sovereign bond unified rate display */
+// Only ACTUAL, officially sourced market government-bond yields participate.
+// Future country connectors can mark d.govBond=true without changing this UI.
+const ML_GOV_BOND_IDS=new Set(['UST3M','UST2','UST5','UST10','UST30','KTB2','KTB3','KTB5','KTB10','KTB30']);
+function mlGovBondDetail(d,dif){
+  const existing=`<div class="detail-price"><strong>${number(d.value,d.digits)} <span style="font-size:15px;color:#8393aa">${d.unit}</span></strong><span class="${dif.c}">${dif.abs} · ${dif.text}</span></div>`;
+  if(!d.real||d.unit!=='%'||!(ML_GOV_BOND_IDS.has(d.id)||d.govBond===true))return existing;
+  if(!Array.isArray(d.series)||d.series.length<2)return existing;
+  const rows=d.series.filter(p=>p&&/^\d{4}-\d{2}-\d{2}$/.test(p.date)&&Number.isFinite(p.value))
+    .slice().sort((a,b)=>a.date.localeCompare(b.date));
+  if(rows.length<2)return existing;
+  const current=rows.at(-1);
+  // Do not show mismatched latest rates if an official source has been partially updated.
+  if(current.date!==d.asOf||Math.abs(current.value-d.value)>0.0000001)return existing;
+  const previous=rows.at(-2);
+  const firstOfMonth=current.date.slice(0,7)+'-01';
+  const priorMonthEnd=new Date(firstOfMonth+'T00:00:00Z');
+  priorMonthEnd.setUTCDate(0);
+  const priorMonthKey=priorMonthEnd.toISOString().slice(0,7);
+  const lastBeforeThisMonth=rows.filter(p=>p.date<firstOfMonth).at(-1);
+  // A missing full month must not silently become an older "month-end" comparison.
+  const previousMonth=lastBeforeThisMonth?.date.slice(0,7)===priorMonthKey?lastBeforeThisMonth:null;
+  const signed=(n,digits)=> (n>0?'+':'')+number(Math.abs(n)<1e-9?0:n,digits);
+  function changeBox(label,reference){
+    if(!reference)return `<div class="ml-gov-change"><span class="ml-gov-label">${label}</span><b class="price-flat">—</b><small class="price-flat">자료 없음</small></div>`;
+    const bp=(current.value-reference.value)*100;
+    // Relative change has no intuitive meaning when the reference yield is zero/negative.
+    const pct=reference.value>0?(current.value-reference.value)/reference.value*100:null;
+    const tone=bp>0?'price-up':bp<0?'price-down':'price-flat';
+    return `<div class="ml-gov-change"><span class="ml-gov-label">${label}</span><b class="${tone}">${pct===null?'—':signed(pct,2)+'%'}</b><small class="${tone}">${signed(bp,1)}bp</small><span class="ml-gov-date">기준 ${safe(reference.date)}</span></div>`;
+  }
+  return `<div class="ml-gov-rate"><div class="ml-gov-head"><span class="ml-gov-current-label">현재 금리</span><strong>${number(current.value,d.digits)}<small>%</small></strong></div>
+    <div class="ml-gov-grid">${changeBox('전일 대비 · 직전 관측일',previous)}${changeBox('전월 말 대비',previousMonth)}</div>
+    <p class="ml-gov-foot">금리의 상대변동률(%)과 변동폭(bp)입니다. 채권 투자수익률이 아닙니다. 전월 말 기준은 지난달의 마지막 공식 관측일입니다.</p></div>`;
+}
 function openDetail(id){
   const d=BY_ID[id];if(!d)return;detailId=id;
   if(id==='FED'&&d.targetRange){
@@ -520,7 +567,7 @@ function openDetail(id){
   const dchr=(d.region==='KR' && d.real)?'한국 국고채 금리의 bp 변동폭과 금리 자체의 상대변동률(%)을 구분해서 확인하세요. 이는 채권 투자수익률과 다릅니다.':d.id==='SOFR'&&d.real?'SOFR는 뉴욕 연은이 발표하는 익일물 담보부 레포금리입니다. 전 관측일 대비 bp와 금리 자체의 상대 변동률(%)을 함께 표시하며, 이 상대 변동률은 채권 투자수익률이 아닙니다. 금리의 관측일은 발표일이 아닌 거래일입니다.':d.real&&['UST3M','UST2','UST5','UST10','UST30'].includes(d.id)?'미국 국채금리 변동은 bp와 금리 자체의 상대 변동률(%)로 함께 확인할 수 있습니다. 금리 상대 변동률은 채권 투자수익률이 아닙니다.':d.kind==='rate'?'금리·비율 지표는 변동폭(%p)을 중심으로 해석합니다.':d.kind==='flow'?'순매수와 증감 지표는 양수·음수가 가능해 단순 변동률 해석에 주의합니다.':'조회기간에 따라 원값과 누적 %변동을 비교할 수 있습니다.';
   const realSourceLabel=(d.region==='KR' && d.real) ? '한국은행 ECOS 817Y002 · 관측일 '+d.asOf : d.id==='SOFR'?'뉴욕 연은 공식 SOFR · 거래 관측일 '+d.asOf:'미국 연준 H.15 · FRED · 관측일 '+d.asOf;
   const realSourceText=(d.region==='KR' && d.real) ? '한국은행 경제통계시스템(ECOS) 시장금리(일별) 817Y002에서 수집한 공식 국고채 수익률입니다. 관측일: '+safe(d.asOf)+'. <a href="https://ecos.bok.or.kr/" target="_blank" rel="noopener noreferrer">ECOS 출처 ↗</a>' : d.id==='SOFR'?`뉴욕 연방준비은행의 공식 Secured Overnight Financing Rate(SOFR) 관측치입니다. 기준일: ${safe(d.asOf)} (미국 국채담보 익일물 레포 거래일). 미국 영업일 오전 약 8시(뉴욕시간)에 전 영업일 금리가 발표되며 같은 날 정정될 수 있습니다. <a href="https://www.newyorkfed.org/markets/reference-rates/sofr" target="_blank" rel="noopener noreferrer">뉴욕 연은 SOFR 공식 원자료 ↗</a>`:`이 지표는 미국 연방준비제도의 H.15 국채 고정만기 수익률입니다. 세인트루이스 연방준비은행 FRED를 통해 공식 일별 자료를 수집합니다. 관측일: ${safe(d.asOf)}. <a href="https://fred.stlouisfed.org/graph/?id=DGS3MO%2CDGS2%2CDGS5%2CDGS10%2CDGS30" target="_blank" rel="noopener noreferrer">공식 출처 확인 ↗</a>`;
-  document.getElementById('detail-drawer').innerHTML=`<div class="drawer-top"><span class="drawer-label">${safe(d.cat)} / ${countryNames[d.region]}</span><button class="drawer-close" onclick="closeDetail()">×</button></div><h1 class="drawer-title">${safe(d.name)}</h1><p class="drawer-sub">${flags[d.region]} ${countryNames[d.region]} · ${d.real?realSourceLabel:d.freq+'별 시연 데이터 · 실제 시세 아님'}</p><div class="detail-price"><strong>${number(d.value,d.digits)} <span style="font-size:15px;color:#8393aa">${d.unit}</span></strong><span class="${dif.c}">${dif.abs} · ${dif.text}</span></div><div class="detail-chart"><div style="display:flex;justify-content:space-between;align-items:center;padding:5px 12px 15px"><b>${detailPeriod} 추이</b><span style="font-size:11px;color:#9cabbc">${d.real?'공식 관측치':'데모 시계열'}</span></div>${detailPeriodButtons()}<div id="detail-plot" class="chart-shell"></div></div><div class="drawer-section"><h3>이 지표는 무엇인가요?</h3><p>${safe(d.about)}</p></div><div class="drawer-section"><h3>차트를 해석할 때</h3><p>${dchr} 서로 다른 지표를 연결해 볼 때는 발표시각과 관측주기, 가격의 기준을 함께 확인해야 합니다.</p></div><div class="drawer-section"><h3>실제 데이터 연결 안내</h3><p class="source-note">${d.real?realSourceText:'이 지표는 시연용으로 생성한 데이터입니다. 실제 개발에서는 공식 통계·시장데이터 출처를 연결해 제공할 예정입니다.'}</p></div><div class="drawer-actions"><button class="primary-btn" onclick="addDetailToCompare('${id}')">＋ 비교차트에 추가</button><button class="secondary-btn" onclick="closeDetail()">목록으로 돌아가기</button></div>`;
+  document.getElementById('detail-drawer').innerHTML=`<div class="drawer-top"><span class="drawer-label">${safe(d.cat)} / ${countryNames[d.region]}</span><button class="drawer-close" onclick="closeDetail()">×</button></div><h1 class="drawer-title">${safe(d.name)}</h1><p class="drawer-sub">${flags[d.region]} ${countryNames[d.region]} · ${d.real?realSourceLabel:d.freq+'별 시연 데이터 · 실제 시세 아님'}</p>${mlGovBondDetail(d,dif)}<div class="detail-chart"><div style="display:flex;justify-content:space-between;align-items:center;padding:5px 12px 15px"><b>${detailPeriod} 추이</b><span style="font-size:11px;color:#9cabbc">${d.real?'공식 관측치':'데모 시계열'}</span></div>${detailPeriodButtons()}<div id="detail-plot" class="chart-shell"></div></div><div class="drawer-section"><h3>이 지표는 무엇인가요?</h3><p>${safe(d.about)}</p></div><div class="drawer-section"><h3>차트를 해석할 때</h3><p>${dchr} 서로 다른 지표를 연결해 볼 때는 발표시각과 관측주기, 가격의 기준을 함께 확인해야 합니다.</p></div><div class="drawer-section"><h3>실제 데이터 연결 안내</h3><p class="source-note">${d.real?realSourceText:'이 지표는 시연용으로 생성한 데이터입니다. 실제 개발에서는 공식 통계·시장데이터 출처를 연결해 제공할 예정입니다.'}</p></div><div class="drawer-actions"><button class="primary-btn" onclick="addDetailToCompare('${id}')">＋ 비교차트에 추가</button><button class="secondary-btn" onclick="closeDetail()">목록으로 돌아가기</button></div>`;
   document.getElementById('detail-cover').classList.add('open');document.body.style.overflow='hidden';const rows=getAligned([id],DETAIL_DAYS[detailPeriod]);drawChart(document.getElementById('detail-plot'),[id],rows,'raw',290,true);
 }
 function closeDetail(e){if(e&&e.target!==document.getElementById('detail-cover'))return;document.getElementById('detail-cover').classList.remove('open');document.body.style.overflow=''}function addDetailToCompare(id){closeDetail();if(!compareIds.includes(id)){if(compareIds.length>=3)compareIds.shift();compareIds.push(id)}if(!compareIds.every(x=>pctEligible(BY_ID[x])))mode='raw';navigate('compare')}
