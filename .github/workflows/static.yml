@@ -153,7 +153,7 @@ jobs:
           cp data/us3m.json data/us2y.json data/us5y.json data/us10y.json data/us30y.json data/fed_target.json data/fomc_decision.json _site/data/
           if [ -f data/sofr.json ]; then cp data/sofr.json _site/data/; fi
           mkdir -p _site/assets
-          cp assets/yield_analysis.css assets/yield_analysis.js _site/assets/
+          cp assets/yield_analysis.css assets/yield_analysis.js assets/kr_treasury_live.js _site/assets/ && test -s _site/assets/kr_treasury_live.js && grep -q 'assets/kr_treasury_live.js' _site/index.html
           for curve in data/curve_us.json data/curve_jp.json data/curve_kr.json; do
             if [ -f "$curve" ]; then cp "$curve" _site/data/; fi
           done
