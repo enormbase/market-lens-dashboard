@@ -125,6 +125,13 @@ jobs:
         if: ${{ steps.effr_rate.outcome == 'failure' }}
         run: echo '::warning title=EFFR refresh failed::Keep the last verified EFFR dataset, if available.'
 
+      - name: Fetch official Japan TONA overnight call rate (BOJ FM01)
+        id: tona_rate
+        continue-on-error: true
+        run: python3 update_tona.py
+      - name: Warn when BOJ TONA refresh fails
+        if: ${{ steps.tona_rate.outcome == 'failure' }}
+        run: echo '::warning title=BOJ TONA update failed::Keeping prior verified TONA data if present.'
       - name: Fetch official FOMC statement and meeting result (Fed cross-check)
         # A new FOMC decision can precede the new effective-date FRED observation;
         # keep the previous verified snapshot, and allow Treasury/Fed deployment.
@@ -188,6 +195,7 @@ jobs:
           if [ -f data/call_kr.json ]; then git add data/call_kr.json; fi
           if [ -f data/sofr.json ]; then git add data/sofr.json; fi
            if [ -f data/effr.json ]; then git add data/effr.json; fi
+           if [ -f data/tona.json ]; then git add data/tona.json; fi
           for curve in data/curve_us.json data/curve_jp.json data/curve_kr.json; do
             if [ -f "$curve" ]; then git add "$curve"; fi
           done
@@ -207,12 +215,14 @@ jobs:
           cp data/us3m.json data/us2y.json data/us5y.json data/us10y.json data/us30y.json data/fed_target.json data/fomc_decision.json _site/data/
           if [ -f data/sofr.json ]; then cp data/sofr.json _site/data/; fi
            if [ -f data/effr.json ]; then cp data/effr.json _site/data/; fi
+           if [ -f data/tona.json ]; then cp data/tona.json _site/data/; fi
            cp data/bok_decision.json _site/data/
            if [ -f data/bok_rate.json ]; then cp data/bok_rate.json _site/data/; fi
            if [ -f data/cd91.json ]; then cp data/cd91.json _site/data/; fi
            if [ -f data/call_kr.json ]; then cp data/call_kr.json _site/data/; fi
           mkdir -p _site/assets
           cp assets/yield_analysis.css assets/yield_analysis.js assets/kr_treasury_live.js assets/bok_policy_live.js assets/cd91_live.js assets/call_kr_live.js assets/effr_live.js _site/assets/ && test -s _site/assets/kr_treasury_live.js && test -s _site/assets/bok_policy_live.js && grep -q 'assets/kr_treasury_live.js' _site/index.html && grep -q 'assets/bok_policy_live.js' _site/index.html && test -s _site/assets/cd91_live.js && grep -q 'assets/cd91_live.js' _site/index.html && test -s _site/assets/call_kr_live.js && grep -q 'assets/call_kr_live.js' _site/index.html && test -s _site/assets/effr_live.js && grep -q 'assets/effr_live.js' _site/index.html
+          cp assets/tona_live.js _site/assets/ && test -s _site/assets/tona_live.js && grep -q 'assets/tona_live.js' _site/index.html
           for curve in data/curve_us.json data/curve_jp.json data/curve_kr.json; do
             if [ -f "$curve" ]; then cp "$curve" _site/data/; fi
           done
