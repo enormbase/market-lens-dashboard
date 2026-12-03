@@ -265,6 +265,8 @@ jobs:
             if [ -f "$curve" ]; then cp "$curve" _site/data/; fi
           done
           cp assets/jp_rates_live.js _site/assets/ && test -s _site/assets/jp_rates_live.js && grep -q 'assets/jp_rates_live.js' _site/index.html
+          cp assets/boj_policy_detail.js _site/assets/ && test -s _site/assets/boj_policy_detail.js && grep -q 'assets/boj_policy_detail.js' _site/index.html
+
           touch _site/.nojekyll
 
       - name: Configure GitHub Pages
