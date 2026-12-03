@@ -96,6 +96,20 @@ jobs:
       - name: Warn when Korea CD91 rate refresh fails
         if: ${{ steps.cd91_rate.outcome == 'failure' }}
         run: echo '::warning title=Korea CD91 refresh failed::Retaining last verified CD91 data; check ECOS collector logs.'
+      - name: Fetch official Korea overnight call rate (ECOS 817Y002)
+        id: call_kr_rate
+        continue-on-error: true
+        env:
+          ECOS_API_KEY: ${{ secrets.ECOS_API_KEY }}
+        run: |
+          if [ -z "${ECOS_API_KEY:-}" ]; then
+            echo '::warning title=ECOS Call key missing::Retaining the last verified call-rate series.'
+            exit 1
+          fi
+          python3 update_call_kr.py
+      - name: Warn when Korea overnight call rate refresh fails
+        if: ${{ steps.call_kr_rate.outcome == 'failure' }}
+        run: echo '::warning title=Korea call-rate refresh failed::Keeping the prior verified data, if available.'
       - name: Fetch official Federal Reserve policy target range (FRED)
         run: python3 update_fed.py
 
@@ -164,6 +178,7 @@ jobs:
           git add data/us3m.json data/us2y.json data/us5y.json data/us10y.json data/us30y.json data/fed_target.json data/fomc_decision.json
           if [ -f data/bok_rate.json ]; then git add data/bok_rate.json; fi
           if [ -f data/cd91.json ]; then git add data/cd91.json; fi
+          if [ -f data/call_kr.json ]; then git add data/call_kr.json; fi
           if [ -f data/sofr.json ]; then git add data/sofr.json; fi
           for curve in data/curve_us.json data/curve_jp.json data/curve_kr.json; do
             if [ -f "$curve" ]; then git add "$curve"; fi
@@ -186,8 +201,9 @@ jobs:
            cp data/bok_decision.json _site/data/
            if [ -f data/bok_rate.json ]; then cp data/bok_rate.json _site/data/; fi
            if [ -f data/cd91.json ]; then cp data/cd91.json _site/data/; fi
+           if [ -f data/call_kr.json ]; then cp data/call_kr.json _site/data/; fi
           mkdir -p _site/assets
-          cp assets/yield_analysis.css assets/yield_analysis.js assets/kr_treasury_live.js assets/bok_policy_live.js assets/cd91_live.js _site/assets/ && test -s _site/assets/kr_treasury_live.js && test -s _site/assets/bok_policy_live.js && grep -q 'assets/kr_treasury_live.js' _site/index.html && grep -q 'assets/bok_policy_live.js' _site/index.html && test -s _site/assets/cd91_live.js && grep -q 'assets/cd91_live.js' _site/index.html
+          cp assets/yield_analysis.css assets/yield_analysis.js assets/kr_treasury_live.js assets/bok_policy_live.js assets/cd91_live.js assets/call_kr_live.js _site/assets/ && test -s _site/assets/kr_treasury_live.js && test -s _site/assets/bok_policy_live.js && grep -q 'assets/kr_treasury_live.js' _site/index.html && grep -q 'assets/bok_policy_live.js' _site/index.html && test -s _site/assets/cd91_live.js && grep -q 'assets/cd91_live.js' _site/index.html && test -s _site/assets/call_kr_live.js && grep -q 'assets/call_kr_live.js' _site/index.html
           for curve in data/curve_us.json data/curve_jp.json data/curve_kr.json; do
             if [ -f "$curve" ]; then cp "$curve" _site/data/; fi
           done
