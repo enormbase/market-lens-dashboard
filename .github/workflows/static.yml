@@ -187,6 +187,35 @@ jobs:
               print('New series:', path)
           PY
 
+      - name: Audit collected indicator JSON (V4.17.2)
+        id: marketlens_data_audit
+        continue-on-error: true
+        shell: bash
+        run: |
+          set +e
+          python3 audit_marketlens_v4171.py --data-dir data > "$RUNNER_TEMP/marketlens_audit.log" 2>&1
+          audit_rc=$?
+          set -e
+          cat "$RUNNER_TEMP/marketlens_audit.log"
+          {
+            echo '### Market Lens: daily JSON quality audit'
+            echo '```text'
+            tail -n 100 "$RUNNER_TEMP/marketlens_audit.log"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          if grep -Eq '^\[(주의|미검사)\]' "$RUNNER_TEMP/marketlens_audit.log"; then
+            echo '::warning title=Market Lens data audit has warnings::Check the audit log for stale observations or incomplete validation.'
+          fi
+          exit "$audit_rc"
+      - name: Restore previous verified JSON if audit fails
+        if: ${{ steps.marketlens_data_audit.outcome == 'failure' }}
+        shell: bash
+        run: |
+          echo '::warning title=Market Lens data audit failed::Restoring the repository JSON state; invalid updates will not be committed or deployed.'
+          git restore --source=HEAD --worktree -- data/
+          git clean -f -- data/
+          # Verify fallback again; leave a warning if existing committed JSON is invalid.
+          python3 audit_marketlens_v4171.py --data-dir data || echo '::warning title=Fallback JSON needs review::The last committed JSON did not pass every check.'
       - name: Commit updated data, if any
         run: |
           git add data/us3m.json data/us2y.json data/us5y.json data/us10y.json data/us30y.json data/fed_target.json data/fomc_decision.json

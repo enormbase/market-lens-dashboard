@@ -1,0 +1,484 @@
+#!/usr/bin/env python3
+"""Market Lens V4.17.1 — read-only local JSON quality audit.
+
+Usage: python3 audit_marketlens_v4171.py [--data-dir data] [--max-daily-age 7]
+Standard-library only. Never accesses network, writes files, or invokes Git.
+Checks stored structure and internal consistency; not official-data authenticity.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import re
+import sys
+from collections import defaultdict
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+
+KST = timezone(timedelta(hours=9))
+DATE_KEYS = ("date", "observation_date", "observationDate", "time", "timestamp", "TIME", "DATE")
+VALUE_KEYS = ("value", "rate", "y", "VALUE", "value_percent", "yield")
+DAILY_PREFIXES = ("cd91", "call_kr", "effr", "sofr", "tona", "us3m", "us2y", "us5y", "us10y", "us30y")
+CURVE_NAMES = {"curve_kr.json", "curve_us.json", "curve_jp.json"}
+DECISION_NAMES = {"bok_decision.json", "fomc_decision.json"}
+
+
+def parse_day(raw):
+    if isinstance(raw, date) and not isinstance(raw, datetime):
+        return raw
+    if not isinstance(raw, str):
+        return None
+    s = raw.strip()
+    if re.fullmatch(r"\d{8}", s):
+        try:
+            return datetime.strptime(s, "%Y%m%d").date()
+        except ValueError:
+            return None
+    try:
+        return datetime.fromisoformat(s.replace("Z", "+00:00")).date()
+    except ValueError:
+        return None
+
+
+def finite(raw):
+    """Return real number, or None; never treat bool/NaN/Inf as real."""
+    if raw is None or isinstance(raw, bool) or isinstance(raw, (dict, list)):
+        return None
+    try:
+        val = float(str(raw).replace(",", ""))
+        return val if math.isfinite(val) else None
+    except (ValueError, TypeError):
+        return None
+
+
+def record(name, today):
+    return {"name": name, "today": today, "errors": [], "warnings": [], "notes": [], "covered": True}
+
+
+def check_date(value, where, out, *, allow_future=False):
+    d = parse_day(value)
+    if d is None:
+        out["errors"].append(f"{where}: 날짜 누락 또는 형식 오류 ({str(value)[:48]})")
+    elif d > out["today"] and not allow_future:
+        out["warnings"].append(f"{where}: 미래 날짜 {d}")
+    return d
+
+
+def check_rate(value, where, out, *, mandatory=True):
+    x = finite(value)
+    if x is None and mandatory:
+        out["errors"].append(f"{where}: 유효하지 않은 금리 값")
+    return x
+
+
+def check_age(out, recent, max_age):
+    if recent and out["name"].startswith(DAILY_PREFIXES):
+        age = (out["today"] - recent).days
+        if age > max_age:
+            out["warnings"].append(f"마지막 일별 관측일 {recent}, {age}일 경과 (공휴일·발표 지연 확인)")
+
+
+def duplicates_for_day(rows, out, label, keys):
+    """Date uniqueness and numeric conflicts for historical series."""
+    by_date = defaultdict(list)
+    valid_dates = []
+    bad_day = 0
+    for row in rows:
+        if not isinstance(row, dict):
+            bad_day += 1
+            continue
+        raw = next((row.get(k) for k in DATE_KEYS if k in row), None)
+        d = parse_day(raw)
+        if d is None:
+            bad_day += 1
+            continue
+        if d > out["today"]:
+            out["warnings"].append(f"{label}: 미래 관측일 {d}")
+        valid_dates.append(d)
+        by_date[d].append(tuple(row.get(k) for k in keys))
+    if bad_day:
+        out["errors"].append(f"{label}: 날짜 또는 항목 형식 오류 {bad_day}건")
+    conflict = sum(len({repr(x) for x in vals}) > 1 for vals in by_date.values())
+    repeats = sum(len(vals) > 1 for vals in by_date.values())
+    if conflict:
+        out["errors"].append(f"{label}: 같은 날짜에 서로 다른 관측값 {conflict}건")
+    elif repeats:
+        out["warnings"].append(f"{label}: 중복 관측일 {repeats}건")
+    return valid_dates
+
+
+def check_standard(data, out, max_age):
+    if isinstance(data, dict):
+        rows = next((data[k] for k in ("points", "observations", "history", "data")
+                     if isinstance(data.get(k), list)), None)
+    elif isinstance(data, list):
+        rows = data
+    else:
+        rows = None
+    if not isinstance(rows, list):
+        out["covered"] = False
+        out["warnings"].append("알 수 없는 JSON 구조: 관측치 상세 검증 미실시")
+        return
+    if not rows:
+        out["errors"].append("관측치 목록이 비어 있음")
+        return
+    dates, bad_dates, bad_values, missing_value_keys = [], 0, 0, 0
+    by_date = defaultdict(list)
+    for row in rows:
+        if not isinstance(row, dict):
+            bad_dates += 1
+            continue
+        raw = next((row.get(k) for k in DATE_KEYS if k in row), None)
+        d = parse_day(raw)
+        if d is None:
+            bad_dates += 1
+            continue
+        dates.append(d)
+        if d > out["today"]:
+            out["warnings"].append(f"미래 관측일 {d}")
+        key = next((k for k in VALUE_KEYS if k in row), None)
+        if key is None:
+            missing_value_keys += 1
+            value = None
+        else:
+            value = finite(row[key])
+            if value is None:
+                bad_values += 1
+        by_date[d].append(value)
+    if bad_dates:
+        out["errors"].append(f"날짜 형식 오류 {bad_dates}건")
+    if bad_values:
+        out["warnings"].append(f"숫자가 없거나 유효하지 않은 관측치 {bad_values}건")
+    if missing_value_keys:
+        out["warnings"].append(f"값 필드 미인식 {missing_value_keys}건 (해당 값은 검증하지 못함)")
+    conflicts = sum(len(set(v)) > 1 for v in by_date.values())
+    duplicates = sum(len(v) > 1 for v in by_date.values())
+    if conflicts:
+        out["errors"].append(f"같은 날짜에 서로 다른 값 {conflicts}건")
+    elif duplicates:
+        out["warnings"].append(f"중복 날짜 {duplicates}건")
+    if not dates:
+        out["errors"].append("유효 관측일 없음")
+        return
+    latest = max(dates)
+    out["notes"].append(f"관측 기간 {min(dates)} ~ {latest} / {len(rows)}행")
+    if isinstance(data, dict) and data.get("as_of") is not None:
+        as_of = check_date(data["as_of"], "as_of", out)
+        if as_of and as_of != latest:
+            out["warnings"].append(f"as_of {as_of} ≠ 실제 마지막 관측일 {latest}")
+    check_age(out, latest, max_age)
+
+
+def tenor_label(x):
+    if isinstance(x, str):
+        return x.strip()
+    if isinstance(x, dict):
+        for k in ("id", "key", "tenor", "maturity", "label", "name", "code"):
+            if isinstance(x.get(k), str) and x[k].strip():
+                return x[k].strip()
+    return None
+
+
+def rates_signature(rates, tenors):
+    if isinstance(rates, dict):
+        # Dictionary is preferred; validate numeric or explicit null entries.
+        return {str(k): v for k, v in rates.items()}, None
+    if isinstance(rates, list):
+        if len(rates) != len(tenors):
+            return {}, f"rates 배열 길이 {len(rates)} ≠ 만기 수 {len(tenors)}"
+        names = [tenor_label(t) or f"#{i}" for i, t in enumerate(tenors)]
+        return dict(zip(names, rates)), None
+    return {}, f"rates 타입 오류 ({type(rates).__name__})"
+
+
+def check_curve(data, out, max_age):
+    if not isinstance(data, dict):
+        out["errors"].append("수익률곡선 최상위 객체 형식 오류")
+        return
+    tenors, snapshots = data.get("tenors"), data.get("snapshots")
+    if not isinstance(tenors, list) or not tenors:
+        out["errors"].append("tenors 목록 누락 또는 비어 있음")
+        return
+    if not isinstance(snapshots, list) or not snapshots:
+        out["errors"].append("snapshots 목록 누락 또는 비어 있음")
+        return
+    labels = [tenor_label(t) for t in tenors]
+    if all(labels) and len(set(labels)) != len(labels):
+        out["errors"].append("만기 이름 중복")
+    date_map, numeric_at_date = defaultdict(list), {}
+    invalid_dates, invalid_rates, bad_shape, empty_days = 0, 0, 0, 0
+    example = []
+    for snap in snapshots:
+        if not isinstance(snap, dict):
+            bad_shape += 1
+            continue
+        d = parse_day(snap.get("date"))
+        if d is None:
+            invalid_dates += 1
+            continue
+        raw_rates, why = rates_signature(snap.get("rates"), tenors)
+        if why:
+            bad_shape += 1
+            if len(example) < 3:
+                example.append(f"{d}: {why}")
+            continue
+        if d > out["today"]:
+            out["warnings"].append(f"미래 곡선 관측일 {d}")
+        sig = []
+        valid = 0
+        for tenor, raw in raw_rates.items():
+            if raw is None or str(raw).strip() in ("", "-", "."):
+                sig.append((tenor, None))
+                continue  # Legitimate absent tenor, especially historical dates.
+            val = finite(raw)
+            if val is None:
+                invalid_rates += 1
+                sig.append((tenor, "INVALID"))
+            else:
+                valid += 1
+                sig.append((tenor, val))
+        if not valid:
+            empty_days += 1
+        date_map[d].append(tuple(sorted(sig)))
+        numeric_at_date[d] = valid
+    if invalid_dates:
+        out["errors"].append(f"곡선 관측일 형식 오류 {invalid_dates}건")
+    if bad_shape:
+        out["errors"].append(f"곡선 rates 구조/길이 오류 {bad_shape}건; 예: {'; '.join(example)}")
+    if invalid_rates:
+        out["warnings"].append(f"유효하지 않은 만기 금리 값 {invalid_rates}건")
+    if empty_days:
+        out["warnings"].append(f"모든 만기 값이 비어 있는 날짜 {empty_days}건")
+    duplicates = sum(len(v) > 1 for v in date_map.values())
+    conflicts = sum(len({repr(x) for x in v}) > 1 for v in date_map.values())
+    if conflicts:
+        out["errors"].append(f"동일 날짜 곡선 값 충돌 {conflicts}건")
+    elif duplicates:
+        out["warnings"].append(f"중복 곡선 관측일 {duplicates}건")
+    if not date_map:
+        out["errors"].append("유효한 곡선 관측일 없음")
+        return
+    latest = max(date_map)
+    count_today = numeric_at_date.get(latest, 0)
+    out["notes"].append(f"{len(tenors)}개 만기 / {len(snapshots)}일 / 최신 관측일 {latest} (유효 금리 {count_today}개)")
+    as_of = check_date(data.get("as_of"), "as_of", out)
+    if as_of and as_of != latest:
+        out["warnings"].append(f"곡선 as_of {as_of} ≠ 마지막 snapshot {latest}")
+    if count_today == 0:
+        out["errors"].append("최신 수익률곡선에 유효 금리 없음")
+    elif count_today < max(1, len(tenors) // 2):
+        out["warnings"].append(f"최신 수익률곡선 만기 데이터 부족: {count_today}/{len(tenors)}")
+    # Only advisory. Last curve observation can lag due to exchanges/holidays.
+    if (out["today"] - latest).days > max_age:
+        out["warnings"].append(f"곡선 마지막 관측일 {latest}: 발표/휴일 확인 필요")
+
+
+def check_fed_target(data, out):
+    if not isinstance(data, dict):
+        out["errors"].append("Fed 정책금리 최상위 객체 오류")
+        return
+    rows = data.get("points")
+    if not isinstance(rows, list) or not rows:
+        out["errors"].append("Fed 정책금리 points 누락 또는 비어 있음")
+        return
+    dmap, invalid, inversions, missing = defaultdict(list), 0, 0, 0
+    for r in rows:
+        if not isinstance(r, dict):
+            invalid += 1
+            continue
+        day = parse_day(r.get("date"))
+        if day is None:
+            invalid += 1
+            continue
+        lower, upper = finite(r.get("lower")), finite(r.get("upper"))
+        if lower is None or upper is None:
+            missing += 1
+        elif lower > upper:
+            inversions += 1
+        dmap[day].append((lower, upper))
+    if invalid:
+        out["errors"].append(f"Fed 시계열 날짜/형식 오류 {invalid}건")
+    if missing:
+        out["warnings"].append(f"상·하한 숫자 검증 불가 관측치 {missing}건")
+    if inversions:
+        out["errors"].append(f"Fed 하한 > 상한 {inversions}건")
+    conflicts = sum(len(set(v)) > 1 for v in dmap.values())
+    duplicates = sum(len(v) > 1 for v in dmap.values())
+    if conflicts:
+        out["errors"].append(f"Fed 동일 날짜 금리 범위 충돌 {conflicts}건")
+    elif duplicates:
+        out["warnings"].append(f"Fed 중복 관측일 {duplicates}건")
+    if not dmap:
+        out["errors"].append("Fed 유효 관측일 없음")
+        return
+    latest = max(dmap)
+    low, high = finite(data.get("lower")), finite(data.get("upper"))
+    if low is None or high is None or low > high:
+        out["errors"].append("Fed 최신 상한·하한 메타데이터 오류")
+    as_of = check_date(data.get("as_of"), "as_of", out)
+    if as_of and as_of != latest:
+        out["warnings"].append(f"Fed as_of {as_of} ≠ 시계열 마지막 날짜 {latest}")
+    latest_obs = dmap[latest][-1]
+    if None not in latest_obs and low is not None and high is not None:
+        if abs(latest_obs[0] - low) > 0.011 or abs(latest_obs[1] - high) > 0.011:
+            out["warnings"].append(f"상단 최신 범위 {low}~{high}% ≠ 마지막 시계열 {latest_obs[0]}~{latest_obs[1]}%")
+    change = data.get("last_change")
+    if isinstance(change, dict):
+        check_date(change.get("date"), "last_change.date", out)
+        for k in ("lower_bp", "upper_bp"):
+            if k in change and finite(change[k]) is None:
+                out["warnings"].append(f"last_change.{k} 비수치")
+    else:
+        out["warnings"].append("last_change 구조 확인 필요")
+    out["notes"].append(f"Fed 상·하한 시계열 {len(rows)}행 / 최신 {latest} / {low}~{high}%")
+
+
+def compare_change(before, after, change_bp, action, label, out):
+    x, y, bp = finite(before), finite(after), finite(change_bp)
+    if x is None or y is None or bp is None:
+        return
+    calculated = (y - x) * 100.0
+    if abs(calculated - bp) > 1.01:
+        out["warnings"].append(f"{label}: 계산 {calculated:+.1f}bp ≠ change_bp {bp:+.1f}bp")
+    if action == "hold" and (abs(bp) > 0.1 or abs(y - x) > 0.01):
+        out["warnings"].append(f"{label}: 동결인데 금리 변경으로 기록됨")
+    if action in ("hike", "raise") and bp < 0:
+        out["warnings"].append(f"{label}: 인상인데 change_bp가 음수")
+    if action in ("cut", "lower") and bp > 0:
+        out["warnings"].append(f"{label}: 인하인데 change_bp가 양수")
+
+
+def check_bok_decision(data, out):
+    if not isinstance(data, dict) or not isinstance(data.get("latest_confirmed"), dict):
+        out["errors"].append("한국은행 latest_confirmed 누락/형식 오류")
+        return
+    m = data["latest_confirmed"]
+    check_date(m.get("date"), "latest_confirmed.date", out)
+    before = check_rate(m.get("before"), "latest_confirmed.before", out)
+    after = check_rate(m.get("after"), "latest_confirmed.after", out)
+    bp = check_rate(m.get("change_bp"), "latest_confirmed.change_bp", out)
+    action = str(m.get("action", "")).lower()
+    if not action:
+        out["warnings"].append("latest_confirmed.action 누락")
+    compare_change(before, after, bp, action, "한국은행 결정", out)
+    url = m.get("statement_url")
+    if not isinstance(url, str) or not url.startswith("https://"):
+        out["warnings"].append("한국은행 공식 발표문 URL 확인 필요")
+    out["notes"].append(f"최근 등록 결정 {m.get('date')} / {action} / {before}→{after}%")
+    out["notes"].append("회의 결과는 수동 검증 스냅샷일 수 있음: 실제 최신 발표 여부 별도 확인")
+
+
+def check_fomc_decision(data, out):
+    if not isinstance(data, dict):
+        out["errors"].append("FOMC 최상위 객체 오류")
+        return
+    latest, change = data.get("latest_meeting"), data.get("last_change_meeting")
+    if not isinstance(latest, dict) or not isinstance(change, dict):
+        out["errors"].append("FOMC 최근 회의/마지막 변경 회의 구조 누락")
+        return
+    ld = check_date(latest.get("date"), "latest_meeting.date", out)
+    cd = check_date(change.get("date"), "last_change_meeting.date", out)
+    check_date(change.get("effective_date"), "last_change_meeting.effective_date", out)
+    checked = check_date(data.get("checked_on"), "checked_on", out)
+    scheduled = data.get("next_scheduled_decision_date")
+    if scheduled is not None:
+        sd = check_date(scheduled, "next_scheduled_decision_date", out, allow_future=True)
+        if sd and checked and sd < checked:
+            out["warnings"].append(f"다음 회의일 {sd}이 점검일 {checked}보다 과거임")
+    if cd and ld and cd > ld:
+        out["errors"].append("마지막 변경 회의일이 최근 회의일보다 미래")
+    lo = check_rate(latest.get("lower"), "latest_meeting.lower", out)
+    hi = check_rate(latest.get("upper"), "latest_meeting.upper", out)
+    if lo is not None and hi is not None and lo > hi:
+        out["errors"].append("최근 FOMC 금리 하한이 상한보다 큼")
+    action = str(latest.get("action", "")).lower()
+    bp = finite(latest.get("change_bp"))
+    if bp is None:
+        out["warnings"].append("latest_meeting.change_bp 숫자 확인 필요")
+    elif action == "hold" and abs(bp) > 0.1:
+        out["warnings"].append("최근 FOMC 동결 결정의 change_bp가 0이 아님")
+    b_lo, a_lo = finite(change.get("before_lower")), finite(change.get("after_lower"))
+    b_hi, a_hi = finite(change.get("before_upper")), finite(change.get("after_upper"))
+    for start, end, prefix in ((b_lo, b_hi, "변경 전"), (a_lo, a_hi, "변경 후")):
+        if start is None or end is None:
+            out["warnings"].append(f"FOMC {prefix} 상·하한 수치 확인 필요")
+        elif start > end:
+            out["errors"].append(f"FOMC {prefix} 하한이 상한보다 큼")
+    cb = finite(change.get("change_bp"))
+    if cb is not None:
+        compare_change(b_lo, a_lo, cb, str(change.get("action", "")).lower(), "FOMC 하한 변동", out)
+        compare_change(b_hi, a_hi, cb, str(change.get("action", "")).lower(), "FOMC 상한 변동", out)
+    else:
+        out["warnings"].append("FOMC last_change_meeting.change_bp 숫자 확인 필요")
+    for target, obj in (("latest_meeting", latest), ("last_change_meeting", change)):
+        url = obj.get("statement_url")
+        if not isinstance(url, str) or not url.startswith("https://"):
+            out["warnings"].append(f"{target}.statement_url 확인 필요")
+    if checked and ld and checked < ld:
+        out["warnings"].append("점검일이 최근 FOMC 회의일보다 빠름")
+    out["notes"].append(f"최근 FOMC 회의 {latest.get('date')} / 범위 {lo}~{hi}% / 확인일 {data.get('checked_on')}")
+    out["notes"].append("실제 정책 발표의 완전성·최신성은 공식 사이트 대조가 필요함")
+
+
+def check_file(path, today, max_age):
+    out = record(path.name, today)
+    try:
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
+    except Exception as exc:
+        out["errors"].append(f"JSON 읽기/파싱 실패: {exc}")
+        return out
+    name = path.name.lower()
+    if name in CURVE_NAMES:
+        check_curve(data, out, max_age)
+    elif name == "fed_target.json":
+        check_fed_target(data, out)
+    elif name == "bok_decision.json":
+        check_bok_decision(data, out)
+    elif name == "fomc_decision.json":
+        check_fomc_decision(data, out)
+    else:
+        check_standard(data, out, max_age)
+    return out
+
+
+def main():
+    p = argparse.ArgumentParser(description="Market Lens V4.17.1 comprehensive read-only JSON audit")
+    p.add_argument("--data-dir", default="data", help="Path to JSON data directory (default ./data)")
+    p.add_argument("--max-daily-age", default=7, type=int, help="Days before advising stale daily/curve data (default 7)")
+    args = p.parse_args()
+    folder = Path(args.data_dir).resolve()
+    if not folder.is_dir():
+        print(f"오류: data 폴더를 찾지 못함: {folder}")
+        return 2
+    files = sorted(folder.rglob("*.json"))
+    if not files:
+        print(f"오류: JSON 파일을 찾지 못함: {folder}")
+        return 2
+    today = datetime.now(KST).date()
+    print(f"마켓렌즈 V4.17.1 — JSON 전체 구조·값 검사 (읽기 전용)")
+    print(f"검사일(KST): {today} | {folder} | {len(files)}개 JSON")
+    print("-" * 84)
+    results = []
+    for path in files:
+        r = check_file(path, today, args.max_daily_age)
+        results.append(r)
+        status = "오류" if r["errors"] else "주의" if r["warnings"] else "미검사" if not r["covered"] else "확인"
+        print(f"[{status}] {path.relative_to(folder)}")
+        for note in r["notes"]:
+            print(f"  · {note}")
+        for warn in r["warnings"]:
+            print(f"  ! {warn}")
+        for err in r["errors"]:
+            print(f"  X {err}")
+    errors = sum(bool(r["errors"]) for r in results)
+    warnings = sum(bool(r["warnings"]) and not r["errors"] for r in results)
+    skipped = sum(not r["covered"] for r in results)
+    print("-" * 84)
+    print(f"요약: 전체 {len(files)}개 | 오류 {errors}개 | 주의 {warnings}개 | 상세 미검사 {skipped}개")
+    print("파일·API·Git·GitHub는 수정하거나 호출하지 않았습니다. 공식 발표의 진위와 최신성 검증은 별도입니다.")
+    return 1 if errors else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
