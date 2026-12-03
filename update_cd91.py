@@ -15,6 +15,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parent
@@ -61,7 +62,17 @@ def pull_year(key: str, year: int, today: dt.date) -> dict[str, float]:
         last = first + 599
         url = (f'{BASE}/{key}/json/kr/{first}/{last}/{TABLE}/D/'
                f'{start:%Y%m%d}/{end:%Y%m%d}/{ITEM}')
-        payload = request_json(url).get('StatisticSearch')
+        # V4.16.1: ECOS sometimes returns JSON INFO-200 for an otherwise
+        # known historical series. curl's HTTP retries do not retry this.
+        for attempt in range(3):
+            try:
+                payload = request_json(url).get('StatisticSearch')
+                break
+            except CollectionError as err:
+                if 'INFO-200' not in str(err) or attempt == 2:
+                    raise
+                print(f'경고: CD91 {year}년 ECOS INFO-200, 잠시 후 재조회 ({attempt + 1}/2)', flush=True)
+                time.sleep(2 * (attempt + 1))
         if not isinstance(payload, dict):
             raise CollectionError('ECOS CD91 시계열 항목이 누락됐습니다.')
         total = int(payload.get('list_total_count') or 0)
@@ -105,11 +116,37 @@ def collect() -> None:
         except (ValueError, UnicodeError) as exc:
             raise CollectionError('기존 CD91 JSON을 검증할 수 없습니다.') from exc
 
+    # V4.16.1 CD91 resilient historical-cache policy:
+    # Keep older, previously verified official observations instead of
+    # re-requesting seven full years on every daily run. Always refresh the
+    # current and previous calendar years from ECOS (including revisions).
+    # If there is no sufficiently populated cached historical year, fetch it.
+    # Old values never replace fresh values from an API response.
+    previous: dict[int, dict[str, float]] = {}
+    if old:
+        for row in old['points']:
+            try:
+                day = dt.date.fromisoformat(str(row['date']))
+                value = float(row['value'])
+            except (KeyError, ValueError, TypeError, OverflowError) as exc:
+                raise CollectionError('기존 CD91 관측치를 검증할 수 없어 덮어쓰지 않습니다.') from exc
+            if not (math.isfinite(value) and -1 <= value <= 50 and day <= today):
+                raise CollectionError('기존 CD91 관측일 또는 금리가 유효하지 않습니다.')
+            key_day = day.isoformat()
+            year_cache = previous.setdefault(day.year, {})
+            if key_day in year_cache and abs(year_cache[key_day] - value) > 1e-8:
+                raise CollectionError('기존 CD91 파일에 상충하는 중복 날짜가 있습니다.')
+            year_cache[key_day] = round(value, 5)
     # 5Y rolling charts need at least five years of observations plus a buffer.
     values: dict[str, float] = {}
     for year in range(today.year - 6, today.year + 1):
-        subset = pull_year(secret, year, today)
-        print(f'한국은행 ECOS CD91 {year}: {len(subset)}건', flush=True)
+        cached = previous.get(year, {})
+        if year < today.year - 1 and len(cached) >= 120:
+            subset = cached
+            print(f'한국은행 ECOS CD91 {year}: 기존 검증된 공식 관측치 {len(subset)}건 보존', flush=True)
+        else:
+            subset = pull_year(secret, year, today)
+            print(f'한국은행 ECOS CD91 {year}: API 갱신 {len(subset)}건', flush=True)
         values.update(subset)
     points = [{'date': date, 'value': values[date]} for date in sorted(values)]
     if len(points) < 500:
