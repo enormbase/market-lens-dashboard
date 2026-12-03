@@ -117,6 +117,13 @@ jobs:
         # Preserve previous verified SOFR JSON if the source is temporarily unavailable.
         continue-on-error: true
         run: python3 update_sofr.py
+      - name: Fetch official EFFR unsecured overnight rate (New York Fed)
+        id: effr_rate
+        continue-on-error: true
+        run: python3 update_effr.py
+      - name: Warn when EFFR official data refresh fails
+        if: ${{ steps.effr_rate.outcome == 'failure' }}
+        run: echo '::warning title=EFFR refresh failed::Keep the last verified EFFR dataset, if available.'
 
       - name: Fetch official FOMC statement and meeting result (Fed cross-check)
         # A new FOMC decision can precede the new effective-date FRED observation;
@@ -132,10 +139,10 @@ jobs:
           import subprocess
           from pathlib import Path
 
-          for file in ('us3m.json', 'us2y.json', 'us5y.json', 'us10y.json', 'us30y.json', 'sofr.json'):
+          for file in ('us3m.json', 'us2y.json', 'us5y.json', 'us10y.json', 'us30y.json', 'sofr.json', 'effr.json'):
               path = Path('data') / file
               if not path.exists():
-                  if file == 'sofr.json':
+                  if file in ('sofr.json','effr.json'):
                       print('Optional SOFR file not yet available; skip unchanged-series check')
                       continue
                   raise FileNotFoundError(path)
@@ -180,6 +187,7 @@ jobs:
           if [ -f data/cd91.json ]; then git add data/cd91.json; fi
           if [ -f data/call_kr.json ]; then git add data/call_kr.json; fi
           if [ -f data/sofr.json ]; then git add data/sofr.json; fi
+           if [ -f data/effr.json ]; then git add data/effr.json; fi
           for curve in data/curve_us.json data/curve_jp.json data/curve_kr.json; do
             if [ -f "$curve" ]; then git add "$curve"; fi
           done
@@ -198,12 +206,13 @@ jobs:
           cp index.html _site/index.html
           cp data/us3m.json data/us2y.json data/us5y.json data/us10y.json data/us30y.json data/fed_target.json data/fomc_decision.json _site/data/
           if [ -f data/sofr.json ]; then cp data/sofr.json _site/data/; fi
+           if [ -f data/effr.json ]; then cp data/effr.json _site/data/; fi
            cp data/bok_decision.json _site/data/
            if [ -f data/bok_rate.json ]; then cp data/bok_rate.json _site/data/; fi
            if [ -f data/cd91.json ]; then cp data/cd91.json _site/data/; fi
            if [ -f data/call_kr.json ]; then cp data/call_kr.json _site/data/; fi
           mkdir -p _site/assets
-          cp assets/yield_analysis.css assets/yield_analysis.js assets/kr_treasury_live.js assets/bok_policy_live.js assets/cd91_live.js assets/call_kr_live.js _site/assets/ && test -s _site/assets/kr_treasury_live.js && test -s _site/assets/bok_policy_live.js && grep -q 'assets/kr_treasury_live.js' _site/index.html && grep -q 'assets/bok_policy_live.js' _site/index.html && test -s _site/assets/cd91_live.js && grep -q 'assets/cd91_live.js' _site/index.html && test -s _site/assets/call_kr_live.js && grep -q 'assets/call_kr_live.js' _site/index.html
+          cp assets/yield_analysis.css assets/yield_analysis.js assets/kr_treasury_live.js assets/bok_policy_live.js assets/cd91_live.js assets/call_kr_live.js assets/effr_live.js _site/assets/ && test -s _site/assets/kr_treasury_live.js && test -s _site/assets/bok_policy_live.js && grep -q 'assets/kr_treasury_live.js' _site/index.html && grep -q 'assets/bok_policy_live.js' _site/index.html && test -s _site/assets/cd91_live.js && grep -q 'assets/cd91_live.js' _site/index.html && test -s _site/assets/call_kr_live.js && grep -q 'assets/call_kr_live.js' _site/index.html && test -s _site/assets/effr_live.js && grep -q 'assets/effr_live.js' _site/index.html
           for curve in data/curve_us.json data/curve_jp.json data/curve_kr.json; do
             if [ -f "$curve" ]; then cp "$curve" _site/data/; fi
           done
