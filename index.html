@@ -352,13 +352,13 @@ else if(mlCompareLayout==='split'&&compareIds.length>1&&window.MarketLensCompare
     document.getElementById('compare-chart'),compareIds,aligned,actually,
     drawChart,BY_ID,colors);
 }else drawChart(document.getElementById('compare-chart'),compareIds,aligned,actually,355);
-if(actually==='pct'&&window.MarketLensCompareReadability){
+if(actually==='pct'&&mlCompareLayout==='overlay'&&window.MarketLensCompareReadability){
   const pctAlert=window.MarketLensCompareReadability.percentOutlier(compareIds,aligned);
   window.MarketLensCompareReadability.appendWarning(document.getElementById('compare-chart'),pctAlert);
 }
 const labels=compareIds.map((id,i)=>`<span><b style="color:${colors[i]}">●</b> ${BY_ID[id].name} (${BY_ID[id].unit})</span>`).join('');document.getElementById('compare-meta').innerHTML=`<div>${labels}</div><span>● 공식은 실제 연결된 관측치 · 시연 데이터는 분석 예시이며 실시간 시세가 아닙니다. 지표별 출처·관측일은 상세 화면에서 확인</span>`}
 function removeCompare(id){compareIds=compareIds.filter(x=>x!==id);renderCompare()}
-function drawChart(el,ids,rows,m,h,isDetail=false){
+function drawChart(el,ids,rows,m,h,isDetail=false,seriesColors=colors){
   // 기존 V1 UI 유지. 비교 %변동의 0% 눈금/최신값 라벨을 읽기 쉽게 표시.
   // Market Lens V4.18.4 smart raw axes: only the compare/raw chart is altered.
   const w=1010, top=22, bottom=h-40;
@@ -433,12 +433,12 @@ function drawChart(el,ids,rows,m,h,isDetail=false){
       const yy=top+(ph*q/5);
       grid+=`<line x1="${left}" y1="${yy}" x2="${left+pw}" y2="${yy}" stroke="#e6ecf5" stroke-width="1"/>`;
       if(mlAxisPlan){
-        grid+=window.MarketLensSmartAxes.axisTickMarkup(mlAxisPlan,q,{left,pw,top,ph,colors});
+        grid+=window.MarketLensSmartAxes.axisTickMarkup(mlAxisPlan,q,{left,pw,top,ph,colors:seriesColors});
       }else{
         ids.forEach((id,j)=>{
           const rr=ranges[j],value=rr[1]-(rr[1]-rr[0])*q/5;
           const xx=j===0?left-12:j===1?left+pw+8:left+pw+80;
-          grid+=`<text x="${xx}" y="${yy+4}" text-anchor="${j===0?'end':'start'}" fill="${colors[j]}" font-size="11">${number(value,Math.min(BY_ID[id].digits,2))}</text>`;
+          grid+=`<text x="${xx}" y="${yy+4}" text-anchor="${j===0?'end':'start'}" fill="${seriesColors[j]}" font-size="11">${number(value,Math.min(BY_ID[id].digits,2))}</text>`;
         });
       }
     }
@@ -465,12 +465,12 @@ function drawChart(el,ids,rows,m,h,isDetail=false){
     const path=segs.map(part=>`<polyline points="${part.join(' ')}"/>`).join('');
     let idx=arr.length-1;
     while(idx>=0&&!Number.isFinite(arr[idx]))idx--;
-    if(idx<0)return `<g fill="none" stroke="${colors[j]}" stroke-width="2.7">${path}</g>`;
+    if(idx<0)return `<g fill="none" stroke="${seriesColors[j]}" stroke-width="2.7">${path}</g>`;
     const latest=arr[idx];
     if(isPct){
-      endLabels.push({y:y(latest,j),color:colors[j],label:(latest>=0?'+':'')+number(latest,2)+'%',j});
+      endLabels.push({y:y(latest,j),color:seriesColors[j],label:(latest>=0?'+':'')+number(latest,2)+'%',j});
     }
-    return `<g fill="none" stroke="${colors[j]}" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round">${path}</g><circle cx="${x(idx)}" cy="${y(latest,j)}" r="4.2" fill="${colors[j]}" stroke="#fff" stroke-width="2"/>`;
+    return `<g fill="none" stroke="${seriesColors[j]}" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round">${path}</g><circle cx="${x(idx)}" cy="${y(latest,j)}" r="4.2" fill="${seriesColors[j]}" stroke="#fff" stroke-width="2"/>`;
   }).join('');
   let labelMarkup='';
   if(isPct&&endLabels.length){
@@ -507,7 +507,7 @@ function drawChart(el,ids,rows,m,h,isDetail=false){
     tip.innerHTML=`<b>${safe(r.date)}</b>`+ids.map((id,j)=>{
       const v=r.vals[j],d=BY_ID[id];
       const p=m==='pct'&&v!==null&&bases[j]>0?(v/bases[j]-1)*100:null;
-      return `<span style="color:${colors[j]}">●</span> ${safe(d.name)}: <strong>${v===null?'—':number(v,d.digits)} ${d.unit}</strong>${p!==null?' · '+(p>=0?'+':'')+number(p,2)+'%':''}<br/>`;
+      return `<span style="color:${seriesColors[j]}">●</span> ${safe(d.name)}: <strong>${v===null?'—':number(v,d.digits)} ${d.unit}</strong>${p!==null?' · '+(p>=0?'+':'')+number(p,2)+'%':''}<br/>`;
     }).join('');
     tip.style.display='block';
     const xpx=(x(idx)/w)*rect.width;

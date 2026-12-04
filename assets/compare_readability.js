@@ -82,7 +82,7 @@
       el.appendChild(panel);
       // Preserve ALL aligned dates, including gaps; avoid fabricated observations.
       const single=rows.map(r=>({date:r.date,vals:[r.vals[i]]}));
-      drawChart(chart,[id],single,mode,225,false);
+      drawChart(chart,[id],single,mode,225,false,[colors[i]]);
     });
     return true;
   }
