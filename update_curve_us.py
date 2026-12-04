@@ -41,7 +41,7 @@ def parsed_csv(s,fid):
         if not raw or raw=='.':continue
         try:
             date=dt.date.fromisoformat(day);v=float(raw)
-            if today.year-5<=date.year<=today.year and 0<=v<=30 and date<=today:
+            if today.year-11<=date.year<=today.year and 0<=v<=30 and date<=today:
                 out[day]=round(v,5)
         except (ValueError,OverflowError):continue
     return out

@@ -63,7 +63,7 @@ def parse_csv(csv_text: str, fred_id: str, today: dt.date) -> list[dict]:
     reader = csv.DictReader(io.StringIO(csv_text))
     if not reader.fieldnames or "observation_date" not in reader.fieldnames or fred_id not in reader.fieldnames:
         raise ValueError(f"{fred_id}: CSV 열 이름이 예상과 다릅니다. {reader.fieldnames}")
-    start_year = today.year - 5
+    start_year = today.year - 11  # Jan 1 of year-11: >10 calendar years of history
     by_date = {}
     for record in reader:
         day = (record.get("observation_date") or "").strip()
