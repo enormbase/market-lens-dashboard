@@ -82,7 +82,7 @@ def main():
         except Exception as exc:print('일본 공식 CSV 요청 실패:',url,exc)
     if not successful or len(all_days)<8:raise ValueError('일본 수익률곡선의 검증된 관측치가 부족합니다.')
     today=dt.datetime.now(dt.timezone.utc).date()
-    cutoff=dt.date(today.year-5,1,1).isoformat()
+    cutoff=dt.date(today.year-11,1,1).isoformat()
     snapshots=[all_days[d] for d in sorted(all_days) if cutoff<=d<=today.isoformat()]
     latest=snapshots[-1]['date']
     if (today-dt.date.fromisoformat(latest)).days>22:raise ValueError('최신 일본 관측치가 22일 이상 지났습니다.')
