@@ -269,6 +269,7 @@ jobs:
 
           cp assets/metric_registry.js _site/assets/ && test -s _site/assets/metric_registry.js && grep -q 'assets/metric_registry.js' _site/index.html
           cp assets/compare_smart_axes.js _site/assets/ && test -s _site/assets/compare_smart_axes.js && grep -q 'assets/compare_smart_axes.js' _site/index.html
+          cp assets/compare_readability.js _site/assets/ && test -s _site/assets/compare_readability.js && grep -q 'assets/compare_readability.js' _site/index.html
           touch _site/.nojekyll
 
       - name: Configure GitHub Pages

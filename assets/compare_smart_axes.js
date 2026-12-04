@@ -54,7 +54,7 @@
       const span=ma-mi || Math.max(Math.abs(ma),1)*.07;
       a.range=[mi-span*.15,ma+span*.15];
     });
-    return {axes,axisOf,factors,converted,distinctAxes:axes.length,
+    return {axes,axisOf,factors,converted,distinctAxes:axes.length,ids:ids.slice(),
       shared:axes.length===1 && ids.length>1,
       note:axes.length===1?'공통 Y축':axes.length+'개 독립 Y축 · 선의 높이나 교차점으로 서로 다른 단위의 크기를 비교할 수 없습니다.'};
   }
@@ -79,7 +79,10 @@
       parts+=`<text x="${xx}" y="${yy+4}" text-anchor="${anchor}" fill="${color}" font-size="11">${text}</text>`;
       if(q===0){
         const ux=loc==='inner-left'?left-10:loc==='outer-left'?left-94:left+pw+12;
-        const safeUnit=a.unit.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+
+    const displayUnit=(root.MarketLensCompareReadability&&typeof root.MarketLensCompareReadability.axisUnit==='function')
+      ?root.MarketLensCompareReadability.axisUnit(a,plan.ids||[]):a.unit;
+    const safeUnit=String(displayUnit).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
         parts+=`<text x="${ux}" y="${top-9}" text-anchor="${anchor}" fill="${color}" font-size="10" font-weight="700">${safeUnit}</text>`;
       }
     });

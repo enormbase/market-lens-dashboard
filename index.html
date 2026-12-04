@@ -314,14 +314,49 @@ function daysSpan(){return{'1M':31,'3M':92,'6M':184,'1Y':366,'3Y':1096,'5Y':1828
 function pctEligible(d){return !!d && (d.kind==='price'||d.kind==='index'||(d.kind==='rate'&&d.real&&mlCompareHasActualSeries(d)&&d.series.every(p=>p.value>0)));}
 function setPeriod(p){period=p;renderCompare()}function setMode(m){mode=m;renderCompare()}function setCompare(ids){compareIds=[...new Set(ids.filter(id=>mlCompareEligible(BY_ID[id])))].slice(0,3);mode=compareIds.every(id=>pctEligible(BY_ID[id]))?'pct':'raw';navigate('compare')}
 function getAligned(ids,span){const ss=ids.map(id=>seriesFor(BY_ID[id]));const end=ss.flatMap(a=>a.map(p=>p.date)).sort().at(-1)||'2026-10-30';const cut=new Date(end+'T00:00:00Z');cut.setUTCDate(cut.getUTCDate()-span);const start=dateStr(cut);const dates=[...new Set(ss.flatMap(s=>s.filter(x=>x.date>=start).map(x=>x.date)))].sort();const cursors=ss.map(()=>0);const samples=dates.map(day=>{const vals=ss.map((s,idx)=>{while(cursors[idx]<s.length-1&&s[cursors[idx]+1].date<=day)cursors[idx]++;const item=s[cursors[idx]];return item.date<=day?item.value:null});return {date:day,vals}});const first=samples.findIndex(row=>row.vals.every(v=>v!==null&&Number.isFinite(v)));return samples.slice(Math.max(0,first))}
+
+// Market Lens V4.18.5 - optional split/overlay comparison view.
+let mlCompareLayout='overlay';
+function mlSetCompareLayout(next){
+  if(next!=='overlay'&&next!=='split')return;
+  mlCompareLayout=next;
+  renderCompare();
+}
+
 function renderCompare(){compareIds=compareIds.filter(id=>mlCompareEligible(BY_ID[id])).slice(0,3);document.getElementById('period-controls').innerHTML=['1M','3M','6M','1Y','3Y','5Y','ALL'].map(p=>`<button class="period-btn ${p===period?'active':''}" onclick="setPeriod('${p}')">${p==='ALL'?'전체':p}</button>`).join('');document.getElementById('mode-controls').innerHTML=['pct','raw'].map(m=>`<button class="mode-btn ${m===mode?'active':''}" onclick="setMode('${m}')">${m==='pct'?'% 변동':'원값'}</button>`).join('');const valid=compareIds.every(id=>pctEligible(BY_ID[id]));let actually=mode;if(mode==='pct'&&!valid)actually='raw';const list=compareIds.map((id,i)=>{let d=BY_ID[id],v=d.value;return `<div class="chip" style="--color:${colors[i]}"><b>${safe(d.name)}</b><span class="chip-value">${id==='FED'?valueText(d):number(v,d.digits)+' '+d.unit}</span><button class="remove-btn" title="지표 삭제" onclick="removeCompare('${id}')">×</button></div>`}).join('');document.getElementById('compare-chips').innerHTML=list+(compareIds.length<3?`<button class="add-btn" onclick="openSelector('compare')">+ 지표 추가</button>`:'<span class="count-label" style="align-self:center">3/3 지표</span>');/* Market Lens V4.18.2: allow zero selected comparison indicators */
+
+// V4.18.5: rebuild view controls on each selection change, with no duplicates.
+document.getElementById('compare-layout-controls')?.remove();
+if(compareIds.length>1){
+  const toolbar=document.querySelector('.compare-controls');
+  if(toolbar){
+    const ctrl=document.createElement('div');
+    ctrl.id='compare-layout-controls';
+    ctrl.className='group';
+    ctrl.setAttribute('role','group');
+    ctrl.setAttribute('aria-label','비교 차트 보기 방식');
+    ctrl.innerHTML=`<button type="button" class="mode-btn ${mlCompareLayout==='overlay'?'active':''}" aria-pressed="${mlCompareLayout==='overlay'}" onclick="mlSetCompareLayout('overlay')">통합 보기</button><button type="button" class="mode-btn ${mlCompareLayout==='split'?'active':''}" aria-pressed="${mlCompareLayout==='split'}" onclick="mlSetCompareLayout('split')">분리 보기</button>`;
+    toolbar.appendChild(ctrl);
+  }
+}else mlCompareLayout='overlay';
+
 if(compareIds.length===0){
   document.getElementById('compare-note').textContent='0 / 3 지표 · 비교할 지표를 추가해 주세요.';
   document.getElementById('compare-chart').innerHTML='<div class="empty" style="min-height:355px;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:8px;padding:48px 20px;text-align:center"><strong style="color:#334155;font-size:16px">비교할 지표가 없습니다</strong><span>위의 + 지표 추가 버튼이나 아래 추천 비교 조합을 선택해 주세요.</span></div>';
   document.getElementById('compare-meta').innerHTML='<span>지표를 선택하면 실제 관측치와 시연 데이터를 구분해 표시합니다.</span>';
   return;
 }
-let note=compareIds.length+' / 3 지표 · '+(compareIds.some(id=>BY_ID[id].real)?'● 공식 연결 지표 포함 · 다른 지표는 예시':'최신값은 시연용 예시');if(mode==='pct'&&!valid)note+=' · 상대 %변동을 적용할 수 없는 지표가 포함되어 원값으로 표시합니다.';if(compareIds.includes('FED')&&BY_ID.FED.targetRange?.connected)note+=' · Fed는 비교차트에서 목표범위 상한을 표시(하한은 상세 화면에서 함께 확인)';if(actually==='pct')note+=' · 선택기간의 공통 시작일 = 0%';document.getElementById('compare-note').textContent=note;const aligned=getAligned(compareIds,daysSpan());if(compareIds.includes('FED')&&!BY_ID.FED.targetRange?.connected)document.getElementById('compare-chart').innerHTML='<div class="empty" style="padding:125px 15px">Fed 정책금리 목표범위 공식 시계열이 아직 연결되지 않았습니다.<br>데이터 연동 후 비교할 수 있습니다.</div>';else drawChart(document.getElementById('compare-chart'),compareIds,aligned,actually,355);const labels=compareIds.map((id,i)=>`<span><b style="color:${colors[i]}">●</b> ${BY_ID[id].name} (${BY_ID[id].unit})</span>`).join('');document.getElementById('compare-meta').innerHTML=`<div>${labels}</div><span>● 공식은 실제 연결된 관측치 · 시연 데이터는 분석 예시이며 실시간 시세가 아닙니다. 지표별 출처·관측일은 상세 화면에서 확인</span>`}
+let note=compareIds.length+' / 3 지표 · '+(compareIds.some(id=>BY_ID[id].real)?'● 공식 연결 지표 포함 · 다른 지표는 예시':'최신값은 시연용 예시');if(mode==='pct'&&!valid)note+=' · 상대 %변동을 적용할 수 없는 지표가 포함되어 원값으로 표시합니다.';if(compareIds.includes('FED')&&BY_ID.FED.targetRange?.connected)note+=' · Fed는 비교차트에서 목표범위 상한을 표시(하한은 상세 화면에서 함께 확인)';if(actually==='pct')note+=' · 선택기간의 공통 시작일 = 0%';document.getElementById('compare-note').textContent=note;const aligned=getAligned(compareIds,daysSpan());if(compareIds.includes('FED')&&!BY_ID.FED.targetRange?.connected)document.getElementById('compare-chart').innerHTML='<div class="empty" style="padding:125px 15px">Fed 정책금리 목표범위 공식 시계열이 아직 연결되지 않았습니다.<br>데이터 연동 후 비교할 수 있습니다.</div>';
+else if(mlCompareLayout==='split'&&compareIds.length>1&&window.MarketLensCompareReadability){
+  window.MarketLensCompareReadability.renderSplit(
+    document.getElementById('compare-chart'),compareIds,aligned,actually,
+    drawChart,BY_ID,colors);
+}else drawChart(document.getElementById('compare-chart'),compareIds,aligned,actually,355);
+if(actually==='pct'&&window.MarketLensCompareReadability){
+  const pctAlert=window.MarketLensCompareReadability.percentOutlier(compareIds,aligned);
+  window.MarketLensCompareReadability.appendWarning(document.getElementById('compare-chart'),pctAlert);
+}
+const labels=compareIds.map((id,i)=>`<span><b style="color:${colors[i]}">●</b> ${BY_ID[id].name} (${BY_ID[id].unit})</span>`).join('');document.getElementById('compare-meta').innerHTML=`<div>${labels}</div><span>● 공식은 실제 연결된 관측치 · 시연 데이터는 분석 예시이며 실시간 시세가 아닙니다. 지표별 출처·관측일은 상세 화면에서 확인</span>`}
 function removeCompare(id){compareIds=compareIds.filter(x=>x!==id);renderCompare()}
 function drawChart(el,ids,rows,m,h,isDetail=false){
   // 기존 V1 UI 유지. 비교 %변동의 0% 눈금/최신값 라벨을 읽기 쉽게 표시.
@@ -811,5 +846,7 @@ loadOfficialFomcDecision();
 <script src="assets/metric_registry.js"></script>
 <!-- Market Lens V4.18.4 smart raw axes -->
 <script src="assets/compare_smart_axes.js"></script>
+<!-- Market Lens V4.18.5 - compare readability -->
+<script src="assets/compare_readability.js"></script>
 </body>
 </html>
