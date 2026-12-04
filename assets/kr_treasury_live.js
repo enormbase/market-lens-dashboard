@@ -29,6 +29,32 @@
   if(prev!==doc.as_of)throw Error('최신 공통 관측일 불일치');
   return doc.snapshots;
  }
+  function historyFor(doc,tenor,rows){
+   const fallback=rows.map(x=>({date:x.date,value:x.rates[tenor]}));
+   if(!doc.tenor_history)return fallback; // legacy JSON until first successful backfill
+   const entries=doc.tenor_history[tenor];
+   if(!Array.isArray(entries)||entries.length<fallback.length)
+     throw Error(tenor+': 만기별 과거 자료 형식 불일치');
+   let previous='',points=[];
+   for(const r of entries){
+     if(!r||typeof r.date!=='string'||!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(r.date)||
+        r.date<=previous||typeof r.value!=='number'||!Number.isFinite(r.value)||
+        r.value< -5||r.value>30||
+        !Number.isFinite(Date.parse(r.date+'T00:00:00Z'))||
+        new Date(r.date+'T00:00:00Z').toISOString().slice(0,10)!==r.date)
+        throw Error(tenor+': 공식 만기별 시계열 중복 또는 값 오류');
+     points.push({date:r.date,value:r.value});previous=r.date;
+   }
+   if(previous<doc.as_of)throw Error(tenor+': 최신 관측일 누락');
+   // The official curve and independent tenor series must agree on shared dates.
+   const lookup=new Map(points.map(p=>[p.date,p.value]));
+   for(const r of fallback){
+     const n=lookup.get(r.date);
+     if(n===undefined||Math.abs(n-r.value)>0.00001)
+       throw Error(tenor+': 공식 공통 수익률곡선과 값 불일치');
+   }
+   return points;
+  }
  async function install(){
   try{
    const resp=await fetch('data/curve_kr.json?ts='+Date.now(),{cache:'no-store'});
@@ -36,14 +62,14 @@
    const data=await resp.json(),rows=verified(data),built=[];
    // Validate ALL 8 source tenors before changing ANY individual indicator.
    for(const [id,tenor,name,about] of RATES){
-    const points=rows.map(x=>({date:x.date,value:x.rates[tenor]}));
+    const points=historyFor(data,tenor,rows);
     let d=BY_ID[id];
     if(!d){
       add(id,name,'금리·채권·신용시장','KR',points.at(-1).value,'%',2,'rate',about,'일');
       d=D.at(-1);BY_ID[id]=d;
     }
     d.name=name;d.about=about;d.series=points;d.value=points.at(-1).value;
-    d.real=true;d.asOf=data.as_of;d.freq='일';d.unit='%';d.digits=2;d.kind='rate';
+    d.real=true;d.asOf=points.at(-1).date;d.freq='일';d.unit='%';d.digits=2;d.kind='rate';
     built.push(d);
    }
    // KTB3 and KTB10 ALREADY EXIST in V4.10. Reuse those entries, do not duplicate.

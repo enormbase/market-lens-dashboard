@@ -164,6 +164,23 @@ def read_existing():
             val = r.get('rates', {}).get(t)
             if isinstance(val, (float, int)) and math.isfinite(val) and -5 <= val <= 30:
                 stored[t][date] = float(val)
+    # Independent histories supplement (never replace) validated curve snapshots.
+    for tenor, entries in (doc.get('tenor_history') or {}).items():
+        if tenor not in stored or not isinstance(entries, list):
+            continue
+        for item in entries:
+            if not isinstance(item, dict):
+                continue
+            date = item.get('date')
+            value = item.get('value')
+            try:
+                if not isinstance(date, str) or dt.date.fromisoformat(date).isoformat() != date:
+                    continue
+            except ValueError:
+                continue
+            if (isinstance(value, (int, float)) and not isinstance(value, bool)
+                    and math.isfinite(value) and -5 <= value <= 30):
+                stored[tenor][date] = float(value)
     return stored
 
 def fetch_observations(key, code, from_date, today):
@@ -217,9 +234,12 @@ def collect(key, mapped, today):
     previous_doc = json.loads(DEST.read_text(encoding='utf-8')) if DEST.exists() else {}
     history_start = dt.date(today.year - 11, 1, 1)
     history_checked = str(previous_doc.get('history_checked_from') or '').strip()
-    if not history_checked:
+    tenor_history_checked = str(previous_doc.get('tenor_history_checked_from') or '').strip()
+    if not history_checked or not tenor_history_checked:
+        # Re-query older observations once; V4.19.2 previously discarded
+        # pre-2021 values when intersecting all eight tenors.
         start = history_start
-        print(f'한국 국고채 8개 만기 1회성 과거 자료 조회: {start}부터 (ECOS)')
+        print(f'한국 국고채 만기별 독립 과거 자료 조회: {start}부터 (ECOS)')
     elif prev:
         last = max(next(iter(prev.values())).keys(), default=None)
         if last:
@@ -242,10 +262,19 @@ def collect(key, mapped, today):
     # 'checked' indicates the source was queried, not that all 8 maturities
     # contain ten years. Never fabricate unavailable older tenor values.
     doc['history_checked_from'] = history_checked or history_start.isoformat()
+    # Each maturity keeps its own real observations; snapshots remain the
+    # unchanged intersection of all eight maturities for the yield curve.
+    doc['tenor_history'] = {
+        t: [{'date': day, 'value': val} for day, val in sorted(grouped[t].items())]
+        for t in TENORS
+    }
+    doc['tenor_history_checked_from'] = tenor_history_checked or history_start.isoformat()
     if DEST.exists():
         old = json.loads(DEST.read_text(encoding='utf-8'))
         if (old.get('snapshots') == doc['snapshots']
-                and old.get('history_checked_from') == doc['history_checked_from']):
+                and old.get('history_checked_from') == doc['history_checked_from']
+                and old.get('tenor_history') == doc['tenor_history']
+                and old.get('tenor_history_checked_from') == doc['tenor_history_checked_from']):
             print('변경 없음: 새 공통 관측치가 없어 기존 JSON 유지')
             return
     DATA.mkdir(parents=True, exist_ok=True)
