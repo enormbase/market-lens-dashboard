@@ -171,7 +171,15 @@ def fetch_observations(key, code, from_date, today):
     for year in range(from_date.year, today.year + 1):
         a = max(from_date, dt.date(year, 1, 1)).strftime('%Y%m%d')
         b = min(today, dt.date(year, 12, 31)).strftime('%Y%m%d')
-        d = get_json(f'StatisticSearch/{{key}}/json/kr/1/600/{TABLE}/D/{a}/{b}/{code}', key)
+        try:
+            d = get_json(f'StatisticSearch/{{key}}/json/kr/1/600/{TABLE}/D/{a}/{b}/{code}', key)
+        except CollectorError as exc:
+            # A historical tenor may not have existed yet. ECOS INFO-200 is
+            # strictly 'no observations'; all other errors still abort safely.
+            if str(exc).startswith('ECOS 오류 INFO-200:'):
+                print(f'    {year} / {code}: 해당 연도 공식 관측치 없음 (INFO-200)')
+                continue
+            raise
         payload = d.get('StatisticSearch')
         if not isinstance(payload, dict):
             raise CollectorError('ECOS StatisticSearch 응답을 해석할 수 없습니다.')
@@ -203,7 +211,16 @@ def build_curve(tenor_series, today):
 
 def collect(key, mapped, today):
     prev = read_existing()
-    if prev:
+    # Backfill only once. A durable metadata marker distinguishes a completed
+    # historical query from sources that legitimately lack 10 years of data.
+    # The observation schema (snapshots/rates), tenors and latest guard stay intact.
+    previous_doc = json.loads(DEST.read_text(encoding='utf-8')) if DEST.exists() else {}
+    history_start = dt.date(today.year - 11, 1, 1)
+    history_checked = str(previous_doc.get('history_checked_from') or '').strip()
+    if not history_checked:
+        start = history_start
+        print(f'한국 국고채 8개 만기 1회성 과거 자료 조회: {start}부터 (ECOS)')
+    elif prev:
         last = max(next(iter(prev.values())).keys(), default=None)
         if last:
             start = max(dt.date(today.year - 2, 1, 1),
@@ -222,9 +239,13 @@ def collect(key, mapped, today):
         grouped[tenor] = result
         print(f'  {tenor}: 이번 조회 {len(current)}건 / 합계 {len(result)}건')
     doc = build_curve(grouped, today)
+    # 'checked' indicates the source was queried, not that all 8 maturities
+    # contain ten years. Never fabricate unavailable older tenor values.
+    doc['history_checked_from'] = history_checked or history_start.isoformat()
     if DEST.exists():
         old = json.loads(DEST.read_text(encoding='utf-8'))
-        if old.get('snapshots') == doc['snapshots']:
+        if (old.get('snapshots') == doc['snapshots']
+                and old.get('history_checked_from') == doc['history_checked_from']):
             print('변경 없음: 새 공통 관측치가 없어 기존 JSON 유지')
             return
     DATA.mkdir(parents=True, exist_ok=True)
