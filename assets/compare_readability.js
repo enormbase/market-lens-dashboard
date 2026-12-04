@@ -3,7 +3,7 @@
    the SAME aligned rows with a common time span, preserving tooltip behavior. */
 (function(root){
   'use strict';
-  const VERSION='V4.18.5';
+  const VERSION='V4.19.8';
   const currencyNames={KRW:'원',JPY:'엔',CNY:'위안',USD:'USD',EUR:'EUR',GBP:'GBP'};
   function displayUnit(id,rawUnit){
     const unit=String(rawUnit||'');
@@ -29,7 +29,7 @@
     const start=rows[0]&&rows[0].vals;
     if(!Array.isArray(start))return null;
     const peaks=ids.map((id,i)=>{
-      const b=start[i];
+      const b=rows.find(r=>r&&Array.isArray(r.vals)&&Number.isFinite(r.vals[i]))?.vals[i];
       if(!(typeof b==='number'&&Number.isFinite(b)&&b>0))return null;
       let peak=0;
       for(const r of rows){
@@ -53,6 +53,69 @@
     box.style.cssText='margin:8px 4px 2px;padding:10px 12px;border:1px solid #f0dfb9;border-radius:8px;background:#fffbef;color:#765a27;font-size:12px;line-height:1.6';
     box.textContent=warning.message;
     el.appendChild(box);
+  }
+  // V4.19.8: all split panels share one reference date; absent dates remain absent.
+  function wireSplitSync(el,ids,rows,mode,byId,colors){
+    if(!rows.length)return;
+    const charts=Array.from(el.querySelectorAll('.ml-compare-split-chart'));
+    if(charts.length!==ids.length)return;
+    const ts=rows.map(r=>Date.parse(r.date+'T00:00:00Z'));
+    if(ts.some(n=>!Number.isFinite(n)))return;
+    const first=ts[0],last=ts[ts.length-1],span=Math.max(1,last-first);
+    const bases=ids.map((_,i)=>{
+      const found=rows.find(r=>Number.isFinite(r.vals[i]));
+      return found?found.vals[i]:null;
+    });
+    const views=charts.map(chart=>({
+      svg:chart.querySelector('svg'),area:chart.querySelector('#hover-area'),
+      line:chart.querySelector('#hover-line'),tip:chart.querySelector('.chart-tooltip')
+    }));
+    if(views.some(v=>!v.svg||!v.area||!v.line||!v.tip))return;
+    function nearest(t){
+      let lo=0,hi=ts.length-1;
+      while(lo<hi){const mid=(lo+hi)>>>1;if(ts[mid]<t)lo=mid+1;else hi=mid;}
+      return lo>0&&Math.abs(ts[lo-1]-t)<Math.abs(ts[lo]-t)?lo-1:lo;
+    }
+    function render(index){
+      views.forEach((v,j)=>{
+        const left=Number(v.area.getAttribute('x'));
+        const width=Number(v.area.getAttribute('width'));
+        const x=left+(ts[index]-first)/span*width;
+        v.line.setAttribute('x1',String(x));
+        v.line.setAttribute('x2',String(x));
+        v.line.setAttribute('opacity','1');
+        const data=byId[ids[j]];
+        const value=rows[index].vals[j];
+        const observed=typeof value==='number'&&Number.isFinite(value);
+        const digits=Math.max(0,Math.min(6,Number(data&&data.digits)||2));
+        const formatted=observed?value.toLocaleString('ko-KR',{maximumFractionDigits:digits}):'해당 날짜 관측 없음';
+        const baseline=bases[j];
+        const change=mode==='pct'&&observed&&baseline>0
+          ?' · '+((value/baseline-1)*100).toFixed(2)+'%':'';
+        v.tip.textContent=rows[index].date+' · '+(data&&data.name||ids[j])+' : '+formatted+(observed?' '+(data&&data.unit||''):'')+change;
+        v.tip.style.display='block';
+        const bounds=v.svg.getBoundingClientRect();
+        const viewWidth=v.svg.viewBox.baseVal.width||1010;
+        v.tip.style.left=Math.max(6,Math.min(Math.max(6,bounds.width-220),x/viewWidth*bounds.width+10))+'px';
+        v.tip.style.top='8px';
+      });
+    }
+    function clear(){
+      views.forEach(v=>{v.line.setAttribute('opacity','0');v.tip.style.display='none';});
+    }
+    views.forEach(v=>{
+      v.area.addEventListener('mousemove',event=>{
+        const bounds=v.svg.getBoundingClientRect();
+        if(!bounds.width)return;
+        const viewWidth=v.svg.viewBox.baseVal.width||1010;
+        const cursor=(event.clientX-bounds.left)/bounds.width*viewWidth;
+        const left=Number(v.area.getAttribute('x'));
+        const width=Number(v.area.getAttribute('width'))||1;
+        const fraction=Math.max(0,Math.min(1,(cursor-left)/width));
+        render(nearest(first+fraction*span));
+      });
+      v.area.addEventListener('mouseleave',clear);
+    });
   }
   function renderSplit(el,ids,rows,mode,drawChart,byId,colors){
     if(!el||!Array.isArray(ids)||ids.length<2||ids.length>3||!Array.isArray(rows))return false;
@@ -84,6 +147,7 @@
       const single=rows.map(r=>({date:r.date,vals:[r.vals[i]]}));
       drawChart(chart,[id],single,mode,225,false,[colors[i]]);
     });
+    wireSplitSync(el,ids,rows,mode,byId,colors);
     return true;
   }
   const api=Object.freeze({version:VERSION,displayUnit,axisUnit,percentOutlier,appendWarning,renderSplit});
