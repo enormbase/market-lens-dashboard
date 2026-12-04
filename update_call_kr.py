@@ -105,11 +105,35 @@ def collect() -> None:
         except (ValueError, UnicodeError) as exc:
             raise CollectionError('기존 CALL_KR JSON을 검증할 수 없습니다.') from exc
 
-    # 5Y rolling charts need at least five years of observations plus a buffer.
+    # V4.19.5: backfill from 2015 (in 2026), and retain all previously
+    # verified historical observations instead of downloading them every day.
+    # The current and previous calendar years are fetched again for revisions.
+    historical_cache: dict[int, dict[str, float]] = {}
+    if old:
+        for row in old['points']:
+            try:
+                cached_day = dt.date.fromisoformat(str(row['date']))
+                cached_value = float(row['value'])
+            except (KeyError, ValueError, TypeError, OverflowError) as exc:
+                raise CollectionError('기존 CALL_KR 관측치를 검증할 수 없어 덮어쓰지 않습니다.') from exc
+            if not (cached_day <= today and math.isfinite(cached_value) and -1 <= cached_value <= 50):
+                raise CollectionError('기존 CALL_KR 관측일 또는 금리가 유효하지 않습니다.')
+            day_key = cached_day.isoformat()
+            year_cache = historical_cache.setdefault(cached_day.year, {})
+            if day_key in year_cache and abs(year_cache[day_key] - cached_value) > 1e-8:
+                raise CollectionError('기존 CALL_KR 파일에 상충하는 중복 날짜가 있습니다.')
+            year_cache[day_key] = round(cached_value, 5)
+    # Never discard a verified historical year merely because the calendar advanced.
+    start_year = min([today.year - 11, *historical_cache.keys()])
     values: dict[str, float] = {}
-    for year in range(today.year - 6, today.year + 1):
-        subset = pull_year(secret, year, today)
-        print(f'한국은행 ECOS CALL_KR {year}: {len(subset)}건', flush=True)
+    for year in range(start_year, today.year + 1):
+        cached = historical_cache.get(year, {})
+        if year < today.year - 1 and len(cached) >= 120:
+            subset = cached
+            print(f'한국은행 ECOS CALL_KR {year}: 기존 검증된 공식 관측치 {len(subset)}건 보존', flush=True)
+        else:
+            subset = pull_year(secret, year, today)
+            print(f'한국은행 ECOS CALL_KR {year}: API 갱신 {len(subset)}건', flush=True)
         values.update(subset)
     points = [{'date': date, 'value': values[date]} for date in sorted(values)]
     if len(points) < 500:

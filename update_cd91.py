@@ -139,7 +139,7 @@ def collect() -> None:
             year_cache[key_day] = round(value, 5)
     # 5Y rolling charts need at least five years of observations plus a buffer.
     values: dict[str, float] = {}
-    for year in range(today.year - 6, today.year + 1):
+    for year in range(min([today.year - 11, *previous.keys()]), today.year + 1):
         cached = previous.get(year, {})
         if year < today.year - 1 and len(cached) >= 120:
             subset = cached
