@@ -21,7 +21,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parent
 OUTPUT = ROOT / 'data' / 'fed_target.json'
-START_DATE = '2020-01-01'
+START_DATE = '2015-01-01'
 SOURCE_URL = 'https://fred.stlouisfed.org/graph/?id=DFEDTARL,DFEDTARU'
 SERIES_IDS = ('DFEDTARL', 'DFEDTARU')
 

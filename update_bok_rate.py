@@ -109,7 +109,7 @@ def collect():
         raise CollectionError('GitHub Actions Secrets에 ECOS_API_KEY가 필요합니다.')
     today = dt.datetime.now(ZoneInfo('Asia/Seoul')).date()
     # Enough historical context for the 5Y policy-rate step chart.
-    start_year = today.year - 6
+    start_year = 2015
     if OUTPUT.exists():
         try:
             old = json.loads(OUTPUT.read_text(encoding='utf-8'))

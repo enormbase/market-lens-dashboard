@@ -26,7 +26,7 @@ BASES = [
 ]
 
 def download(base, fmt):
-    url = base + '?' + urlencode({'startPeriod': '2018-01-01', 'format': fmt})
+    url = base + '?' + urlencode({'startPeriod': '2015-01-01', 'format': fmt})
     args = ['curl','-fLsS','--connect-timeout','15','--max-time','90',
             '--retry','2','--retry-delay','2','-H',
             'Accept: application/vnd.sdmx.data+csv;version=2.0.0, text/csv, */*',url]
