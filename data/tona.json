@@ -5,7 +5,7 @@
   "unit": "%",
   "source": "Bank of Japan Time-Series Data Search",
   "source_url": "https://www.stat-search.boj.or.jp/index_en.html",
-  "as_of": "2026-12-01",
+  "as_of": "2026-12-02",
   "points": [
     {
       "date": "2018-01-04",
@@ -8697,6 +8697,10 @@
     },
     {
       "date": "2026-12-01",
+      "value": 1.227
+    },
+    {
+      "date": "2026-12-02",
       "value": 1.227
     }
   ]
