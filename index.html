@@ -325,12 +325,18 @@ let note=compareIds.length+' / 3 지표 · '+(compareIds.some(id=>BY_ID[id].real
 function removeCompare(id){compareIds=compareIds.filter(x=>x!==id);renderCompare()}
 function drawChart(el,ids,rows,m,h,isDetail=false){
   // 기존 V1 UI 유지. 비교 %변동의 0% 눈금/최신값 라벨을 읽기 쉽게 표시.
-  const w=1010, top=22, bottom=h-40, left=62;
+  // Market Lens V4.18.4 smart raw axes: only the compare/raw chart is altered.
+  const w=1010, top=22, bottom=h-40;
   const isPct=m==='pct';
-  // 상대변동 모드는 오른쪽에 눈금/최신값 두 영역을 분리한다.
+  let datasets=ids.map((id,i)=>rows.map(r=>r.vals[i]));
+  const mlAxisPlan=(!isDetail&&!isPct&&window.MarketLensSmartAxes)
+    ? window.MarketLensSmartAxes.plan(ids,BY_ID,datasets,window.MarketLensRegistry)
+    : null;
+  if(mlAxisPlan)datasets=mlAxisPlan.converted;
+  // Three independent axes: left outer + left inner + right.
+  const left=mlAxisPlan&&mlAxisPlan.distinctAxes===3?146:62;
   const right=isPct?172:(ids.length===3?142:92);
   const pw=w-left-right,ph=bottom-top;
-  let datasets=ids.map((id,i)=>rows.map(r=>r.vals[i]));
   const bases=ids.map((id,i)=>rows.length?rows[0].vals[i]:BY_ID[id].value);
   if(isPct){
     datasets=datasets.map((arr,i)=>arr.map(v=>v!==null&&Number.isFinite(v)&&bases[i]>0?(v/bases[i]-1)*100:null));
@@ -342,6 +348,9 @@ function drawChart(el,ids,rows,m,h,isDetail=false){
     const pad=(ma-mi||Math.max(Math.abs(ma),1)*.07)*.15;
     return [mi-pad,ma+pad];
   });
+  if(mlAxisPlan){
+    ids.forEach((id,j)=>{ranges[j]=mlAxisPlan.axes[mlAxisPlan.axisOf[j]].range;});
+  }
   let global=[Math.min(...ranges.map(r=>r[0])),Math.max(...ranges.map(r=>r[1]))];
   let pctTicks=[];
   if(isPct){
@@ -388,11 +397,15 @@ function drawChart(el,ids,rows,m,h,isDetail=false){
     for(let q=0;q<=5;q++){
       const yy=top+(ph*q/5);
       grid+=`<line x1="${left}" y1="${yy}" x2="${left+pw}" y2="${yy}" stroke="#e6ecf5" stroke-width="1"/>`;
-      ids.forEach((id,j)=>{
-        const rr=ranges[j],value=rr[1]-(rr[1]-rr[0])*q/5;
-        const xx=j===0?left-12:j===1?left+pw+8:left+pw+80;
-        grid+=`<text x="${xx}" y="${yy+4}" text-anchor="${j===0?'end':'start'}" fill="${colors[j]}" font-size="11">${number(value,Math.min(BY_ID[id].digits,2))}</text>`;
-      });
+      if(mlAxisPlan){
+        grid+=window.MarketLensSmartAxes.axisTickMarkup(mlAxisPlan,q,{left,pw,top,ph,colors});
+      }else{
+        ids.forEach((id,j)=>{
+          const rr=ranges[j],value=rr[1]-(rr[1]-rr[0])*q/5;
+          const xx=j===0?left-12:j===1?left+pw+8:left+pw+80;
+          grid+=`<text x="${xx}" y="${yy+4}" text-anchor="${j===0?'end':'start'}" fill="${colors[j]}" font-size="11">${number(value,Math.min(BY_ID[id].digits,2))}</text>`;
+        });
+      }
     }
   }
   // 날짜 눈금은 기존 V1 레이아웃대로 유지한다.
@@ -442,6 +455,12 @@ function drawChart(el,ids,rows,m,h,isDetail=false){
   }
   const empty=!rows.length?'<text x="505" y="170" font-size="14" fill="#91a1b4" text-anchor="middle">선택한 기간에 시연 데이터가 없습니다.</text>':'';
   el.innerHTML=`<svg viewBox="0 0 ${w} ${h}" role="img" aria-label="${safe(ids.map(id=>BY_ID[id].name).join(', '))}의 ${isPct?'기간 기준 변동률':'원값'} 비교차트"><rect width="${w}" height="${h}" fill="#fff"/>${grid}${lines}${labelMarkup}${empty}<rect id="hover-area" x="${left}" y="${top}" width="${pw}" height="${ph}" fill="transparent" style="cursor:crosshair"/><line id="hover-line" x1="${left}" y1="${top}" x2="${left}" y2="${bottom}" stroke="#97abc9" stroke-dasharray="4 4" opacity="0"/></svg><div class="chart-tooltip"></div>`;
+  if(mlAxisPlan && mlAxisPlan.axes.length>1){
+    const caution=document.createElement('div');
+    caution.style.cssText='font-size:11px;color:#73839b;padding:3px 6px 8px;line-height:1.6';
+    caution.textContent=mlAxisPlan.note;
+    el.appendChild(caution);
+  }
   const area=el.querySelector('#hover-area'),tip=el.querySelector('.chart-tooltip'),line=el.querySelector('#hover-line');
   area.addEventListener('mousemove',evt=>{
     if(!rows.length)return;
@@ -790,5 +809,7 @@ loadOfficialFomcDecision();
 <script src="assets/boj_policy_detail.js"></script>
 <!-- Market Lens V4.18.3: shared metric metadata registry -->
 <script src="assets/metric_registry.js"></script>
+<!-- Market Lens V4.18.4 smart raw axes -->
+<script src="assets/compare_smart_axes.js"></script>
 </body>
 </html>
