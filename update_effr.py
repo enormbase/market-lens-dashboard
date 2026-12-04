@@ -25,7 +25,7 @@ ROOT = Path(__file__).resolve().parent
 OUTPUT = ROOT / 'data' / 'effr.json'
 BASE_API = 'https://markets.newyorkfed.org/api/rates/unsecured/effr/search.json'
 SOURCE_URL = 'https://www.newyorkfed.org/markets/reference-rates/effr'
-START_DATE = '2018-04-02'
+START_DATE = '2016-03-01'
 
 
 def download() -> dict:

@@ -27,7 +27,7 @@ API = 'https://www.stat-search.boj.or.jp/api/v1/getDataCode'
 SOURCE_URL = 'https://www.stat-search.boj.or.jp/index_en.html'
 DB = 'FM01'
 CODE = 'STRDCLUCON'
-START = '201801'
+START = '201501'
 
 
 def fetch():
