@@ -442,7 +442,7 @@ function drawChart(el,ids,rows,m,h,isDetail=false,seriesColors=colors){
     while(lo<hi){const mid=(lo+hi)>>1;if(timestamps[mid]<target)lo=mid+1;else hi=mid;}
     return lo>0&&Math.abs(timestamps[lo-1]-target)<Math.abs(timestamps[lo]-target)?lo-1:lo;
   };
-  const shortDate=s=>((!isDetail&&window.MarketLensCompareZoom?.isShortZoom(rows))||(isDetail&&DETAIL_DAYS[detailPeriod]<=184)?s.slice(5):s.slice(2,7)).replace('-','.');
+  const shortDate=s=>((!isDetail&&window.MarketLensCompareZoom?.isShortZoom(rows))||(isDetail&&(DETAIL_DAYS[detailPeriod]<=184||window.MarketLensDetailZoom?.isShortZoom(rows)))?s.slice(5):s.slice(2,7)).replace('-','.');
   let grid='';
   if(isPct){
     for(const value of pctTicks){
@@ -872,5 +872,7 @@ loadOfficialFomcDecision();
 <script src="assets/compare_readability.js"></script>
 <!-- Market Lens V4.19.9: compare chart zoom, pan, exact-date keyboard selection -->
 <script src="assets/compare_zoom.js"></script>
+<!-- Market Lens V4.20: detail chart zoom and exact observation navigation -->
+<script src="assets/detail_zoom.js"></script>
 </body>
 </html>
