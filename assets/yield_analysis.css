@@ -105,3 +105,32 @@
 .ml-v410-defgrid p>b{display:block;margin-bottom:7px;font-size:12px;color:#30486b}
 .ml-v410-explain-example{display:block;margin-top:8px;color:#536f99;font-size:11px;line-height:1.7}
 .ml-v410-explain-caution{margin-top:10px;font-size:11px;line-height:1.8;color:#7b8ba2}
+/* Market Lens V4.21: yield-curve interpretation presentation. */
+.ml-v421-auto{background:#f9fbfe}
+.ml-v421-summary{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
+.ml-v421-summary>div{background:#fff;border:1px solid #e3eaf4;border-radius:10px;padding:13px 15px;min-width:0;display:flex;flex-direction:column;gap:5px}
+.ml-v421-summary small{font-size:11px;color:#7f90a9}
+.ml-v421-summary strong{font-size:16px;color:#2d4a78;line-height:1.45;overflow-wrap:anywhere}
+.ml-v421-summary span{font-size:11px;color:#647b9b;font-variant-numeric:tabular-nums}
+.ml-v421-breakdown{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:13px 0}
+.ml-v421-breakdown>div{background:#fff;border:1px solid #e8edf5;border-radius:9px;padding:10px;display:flex;flex-direction:column;gap:5px}
+.ml-v421-breakdown small{font-size:10px;color:#8291a7}
+.ml-v421-breakdown b{font-size:14px;color:#314e79;font-variant-numeric:tabular-nums}
+.ml-v421-auto .ml-v421-limit{font-size:11px!important;line-height:1.8!important;color:#8392a8!important;margin-top:12px}
+.ml-v421-auto .ml-v421-detail{font-size:12px;color:#60758f}
+.ml-v421-guide{margin:14px 0 17px;padding:13px;border:1px solid #e4ebf5;border-radius:11px;background:#fbfcff}
+.ml-v421-guide h4{margin:0 0 7px!important}
+.ml-v421-guide>p{color:#71829a;font-size:11px;line-height:1.8;margin:0 0 9px}
+.ml-v421-guide-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.ml-v421-guide-grid>div{background:white;border:1px solid #e9eef6;border-radius:9px;padding:11px;display:flex;flex-direction:column;gap:5px;min-width:0}
+.ml-v421-guide-grid b{font-size:11px;color:#2d4976}
+.ml-v421-guide-grid span,.ml-v421-guide-grid small{font-size:10px;color:#7889a0;line-height:1.55}
+.ml-v421-guide .ml-v421-guide-foot{margin:11px 0 0}
+@media(max-width:520px){.ml-v421-summary{grid-template-columns:1fr}.ml-v421-breakdown{grid-template-columns:repeat(3,minmax(0,1fr))}.ml-v421-breakdown b{font-size:12px}.ml-v421-guide-grid{grid-template-columns:1fr}}
+/* Market Lens V4.21.1: all-tenor shape layout. */
+.ml-v4211-summary{grid-template-columns:repeat(3,minmax(0,1fr))}
+.ml-v4211-summary>div{padding:13px 12px}
+.ml-v4211-summary strong{font-size:14px;letter-spacing:-.2px}
+.ml-v4211-summary span{overflow-wrap:anywhere}
+.ml-v4211-auto .ml-v4211-overall{padding-top:4px}
+@media(max-width:780px){.ml-v4211-summary{grid-template-columns:1fr}}

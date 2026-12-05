@@ -159,29 +159,95 @@ function curveBaseline(rows){const last=rows.at(-1);if(state.baseline==='1D')ret
  return rows.filter(r=>r.date<=target).at(-1)||null}
 function bpChange(a,b){return Math.round((a-b)*1000)/10}
 function directionText(n){return Math.abs(n)<.05?'거의 변하지 않았습니다':n>0?`${fmt(n,1)}bp 상승했습니다`:`${fmt(Math.abs(n),1)}bp 하락했습니다`}
-function curveAutoAnalysis(now,prior,country){
- const shortTenor=country==='KR'?'3Y':'2Y',longTenor='10Y';
- const long=now.rates[longTenor],short=now.rates[shortTenor],spread=bpChange(long,short);
- const shape=spread>5?'우상향':spread< -5?'역전':'거의 평탄';
- const label=`10년−${country==='KR'?'3년':'2년'}`;
- let insight=`<div class="ml-v410-stat"><small>대표 금리차 · ${label}</small><b>${signed(spread,1)}bp</b><span>${shape} 구간</span></div>`;
- let explanation=`${TNAME[country]}의 ${label} 금리차는 <strong>${signed(spread,1)}bp</strong>입니다. `+(spread>0?'이 대표 구간은 장기금리가 단기금리보다 높습니다.':spread<0?'이 대표 구간은 단기금리가 장기금리보다 높습니다.':'두 만기의 금리가 거의 같습니다.');
- let period='';
- if(prior){
-  const longDelta=bpChange(long,prior.rates[longTenor]),shortDelta=bpChange(short,prior.rates[shortTenor]),previous=bpChange(prior.rates[longTenor],prior.rates[shortTenor]),delta=Math.round((spread-previous)*10)/10;
-  const change=Math.abs(delta)<.05?'거의 변하지 않았습니다':delta>0?`${fmt(delta,1)}bp 확대됐습니다`:`${fmt(Math.abs(delta),1)}bp 축소됐습니다`;
-  const invNote=spread<0&&previous<0?(delta>0?'역전 폭은 줄었습니다.':delta<0?'역전 폭은 커졌습니다.':'역전 폭은 비슷합니다.') : '';
-  let movement='혼합된 금리 움직임';
-  if(Math.abs(delta)<.05)movement='대표 구간의 기울기 변화가 작음';
-  else if(longDelta>0&&shortDelta>0)movement=delta>0?'Bear Steepening · 금리 상승 중 장기금리가 더 크게 상승':'Bear Flattening · 금리 상승 중 단기금리가 더 크게 상승';
-  else if(longDelta<0&&shortDelta<0)movement=delta>0?'Bull Steepening · 금리 하락 중 단기금리가 더 크게 하락':'Bull Flattening · 금리 하락 중 장기금리가 더 크게 하락';
-  else if(delta>0)movement='Steepening · 대표 금리차 확대';
-  else movement='Flattening · 대표 금리차 축소';
-  insight+=`<div class="ml-v410-stat"><small>${prior.date} 대비 대표 금리차</small><b>${signed(delta,1)}bp</b><span>${movement}</span></div>`;
-  period=`비교 시점(${prior.date}) 대비 10년물은 ${directionText(longDelta).replace('습니다','고')}, ${country==='KR'?'3년':'2년'}물은 ${directionText(shortDelta)} 이에 따라 대표 금리차는 <strong>${change}</strong> ${invNote}`;
- }
- return `<div class="ml-v410-auto"><div class="ml-v410-auto-title"><h3>현재 수익률곡선 자동 해석</h3><span>공식 수치 계산 · AI 토큰 미사용</span></div><div class="ml-v410-stats">${insight}</div><p>${explanation}</p>${period?`<p>${period}</p>`:''}<p class="ml-v410-small">이 분석은 <strong>${label}</strong>이라는 대표 구간의 기울기를 계산한 것입니다. 곡선 전체가 항상 같은 형태라는 뜻은 아니며, 물가·정책 기대·기간프리미엄 등 경제적 원인을 단정하지 않습니다.</p></div>`;
+/* Market Lens V4.21: interpretable yield-curve signals. */
+/* Market Lens V4.21.1: full curve distinct from representative spread. */
+// A descriptive shape of ALL officially observed maturities, not just 10Y vs 2Y/3Y.
+// ±5bp is only a visual/noise tolerance for ADJACENT maturity segments;
+// max-to-min <=10bp describes an almost-flat set of observed tenors.
+function fullCurveShape4211(now,country){
+  const all=TENORS[country]||[];
+  const missing=all.filter(t=>now?.rates?.[t]===null||now?.rates?.[t]===undefined||!Number.isFinite(Number(now.rates[t])));
+  if(all.length<3||missing.length){return {label:'전체 형태 판단 보류',span:'관측 만기 부족',detail:`공식 만기별 관측값이 일부 없어 전체 곡선 형태를 분류하지 않습니다. (${all.length-missing.length}/${all.length}개 만기)`};}
+  const v=all.map(t=>({tenor:t,rate:Number(now.rates[t])}));
+  const changes=v.slice(1).map((p,i)=>({from:v[i].tenor,to:p.tenor,bp:bpChange(p.rate,v[i].rate)}));
+  const max=Math.max(...v.map(p=>p.rate)),min=Math.min(...v.map(p=>p.rate));
+  const range=bpChange(max,min),span=bpChange(v.at(-1).rate,v[0].rate);
+  const up=changes.filter(x=>x.bp>5),down=changes.filter(x=>x.bp< -5);
+  let label='굴곡·혼합형';
+  if(range<=10)label='대체로 평탄형';
+  else if(!down.length&&(up.length||span>10))label='전반적 우상향형';
+  else if(!up.length&&(down.length||span< -10))label='전반적 우하향형';
+  const first=v[0],last=v.at(-1);
+  const direction=down.length?`인접 만기 중 금리가 뚜렷하게 낮아지는 구간이 ${down.length}개 있습니다${down.length?`(예: ${down[0].from}→${down[0].to} ${signed(down[0].bp,1)}bp)`:''}.`:'인접 만기의 5bp 초과 하락 구간은 없습니다.';
+  const detail=`${all.length}개 공식 만기 전체를 살펴보면 ${label}입니다. 최단 ${first.tenor} ${fmt(first.rate,2)}% → 최장 ${last.tenor} ${fmt(last.rate,2)}% (양 끝 ${signed(span,1)}bp). ${direction}`;
+  return {label,span:`${first.tenor} → ${last.tenor} · ${signed(span,1)}bp`,detail};
 }
+
+function curveAutoAnalysis(now,prior,country){
+  const shortTenor=country==='KR'?'3Y':'2Y',longTenor='10Y';
+  const label=`10년−${country==='KR'?'3년':'2년'}`;
+  const overall=fullCurveShape4211(now,country);
+  const short=Number(now?.rates?.[shortTenor]),long=Number(now?.rates?.[longTenor]);
+  if(!Number.isFinite(short)||!Number.isFinite(long))return '<div class="ml-v410-auto"><p>대표 구간의 공식 금리 관측치를 확인할 수 없어 자동 해석을 표시하지 않습니다.</p></div>';
+  const spread=bpChange(long,short);
+  // Representative pair classification is distinct from the full-curve classification.
+  const pairShape=spread>5?'양(+)의 금리차':spread< -5?'역전된 금리차':'거의 평탄한 금리차';
+  const pairExplain=spread>5?'10년물 금리가 단기물보다 높습니다.':spread< -5?'10년물 금리가 단기물보다 낮습니다.':'두 만기 금리 차이가 ±5bp 이내입니다.';
+  let mode='비교 관측일 없음',english='',changeText='비교할 과거 공통 관측일이 없습니다.',details='',dates='비교 없음';
+  let changeGrid='';
+  if(prior&&Number.isFinite(Number(prior?.rates?.[shortTenor]))&&Number.isFinite(Number(prior?.rates?.[longTenor]))){
+    const oldShort=Number(prior.rates[shortTenor]),oldLong=Number(prior.rates[longTenor]);
+    const shortDelta=bpChange(short,oldShort),longDelta=bpChange(long,oldLong);
+    const prevSpread=bpChange(oldLong,oldShort),delta=Math.round((spread-prevSpread)*10)/10;
+    const eps=.05;
+    const widening=delta>eps,narrowing=delta< -eps,steady=!widening&&!narrowing;
+    const bothUp=longDelta>eps&&shortDelta>eps,bothDown=longDelta< -eps&&shortDelta< -eps;
+    const movesOpposite=(longDelta>eps&&shortDelta< -eps)||(longDelta< -eps&&shortDelta>eps);
+    const slope=steady?'대표 금리차 거의 유지':widening?'대표 금리차 확대':'대표 금리차 축소';
+    if(steady){mode='기울기 변화 미미';}
+    else if(bothDown){mode=widening?'Bull Steepening':'Bull Flattening';english='두 금리 모두 하락';}
+    else if(bothUp){mode=widening?'Bear Steepening':'Bear Flattening';english='두 금리 모두 상승';}
+    else if(movesOpposite){mode='혼합 변동';english='두 금리의 방향이 반대';}
+    else{mode=widening?'Steepening':'Flattening';english='한쪽 금리가 거의 변하지 않거나 움직임이 혼합';}
+    let invert='';
+    if(prevSpread< -eps&&spread< -eps){invert=widening?'역전 폭이 축소됐습니다.':narrowing?'역전 폭이 확대됐습니다.':'역전 폭이 거의 변하지 않았습니다.';}
+    else if(prevSpread>= -eps&&spread< -eps)invert='대표 구간이 음(-)의 금리차로 전환됐습니다.';
+    else if(prevSpread< -eps&&spread>= -eps)invert='대표 구간이 역전 상태에서 0bp 이상으로 돌아왔습니다.';
+    dates=`${prior.date} → ${now.date}`;
+    changeText=`${label} 금리차는 <b>${signed(prevSpread,1)}bp → ${signed(spread,1)}bp</b>로 변했습니다. ${slope}(<b>${signed(delta,1)}bp</b>)입니다. ${invert}`;
+    details=`${mode==='혼합 변동'?'두 만기 금리의 방향이 달라 Bull/Bear로 단정하지 않습니다.':english?english+'한 움직임입니다.':''} 금리차 변화는 두 만기 수익률의 변화폭 차이로 계산됩니다.`;
+    changeGrid=`<div class="ml-v421-breakdown" aria-label="대표 금리차 변화의 산술적 분해">
+       <div><small>10년물 변화</small><b>${signed(longDelta,1)}bp</b></div>
+       <div><small>${country==='KR'?'3년물':'2년물'} 변화</small><b>${signed(shortDelta,1)}bp</b></div>
+       <div><small>금리차 변화</small><b>${signed(delta,1)}bp</b></div>
+     </div>`;
+  }
+  return `<div class="ml-v410-auto ml-v421-auto ml-v4211-auto" data-ml-v421="curve">
+    <div class="ml-v410-auto-title"><h3>현재 수익률곡선 자동 해석</h3><span>공식 관측치 기반 · 전체 만기와 대표 금리차 구분</span></div>
+    <div class="ml-v421-summary ml-v4211-summary">
+      <div><small>전체 수익률곡선 · ${TENORS[country]?.length||0}개 만기</small><strong>${overall.label}</strong><span>${overall.span}</span></div>
+      <div><small>대표 장단기 금리차 · ${label}</small><strong>${pairShape}</strong><span>${signed(spread,1)}bp</span></div>
+      <div><small>선택 기간 · 대표 금리차 변화</small><strong>${mode}</strong><span>${dates}</span></div>
+    </div>
+    <p class="ml-v4211-overall"><b>전체 곡선:</b> ${overall.detail}</p>
+    <p><b>대표 구간:</b> ${TNAME[country]} ${label} 금리차는 <b>${signed(spread,1)}bp</b>입니다. ${pairExplain}</p>
+    <p><b>선택 기간:</b> ${changeText}</p>${changeGrid}
+    ${details?`<p class="ml-v421-detail">${details}</p>`:''}
+    <p class="ml-v421-limit">※ 전체 형태는 공식 기록이 있는 <b>모든 만기의 인접 구간</b>과 금리 범위로 분류하며, ±5bp(인접 구간)·10bp(전체 금리 범위)는 설명용 기준입니다. 대표 금리차는 ${label} 두 만기만 계산합니다. 두 분석은 서로 다를 수 있으며, Bull/Bear와 Steepening/Flattening도 대표 구간의 기간별 변화를 뜻합니다. 어느 하나만으로 경기·정책의 원인을 단정하지 않습니다.</p>
+  </div>`;
+}
+
+function curveFourCases421(){return `<div class="ml-v421-guide">
+  <h4>4가지 조합, 숫자로 읽기</h4>
+  <p>아래 숫자는 <b>설명용 가상 사례</b>이며 실제 시장 관측값이 아닙니다. 10년물−단기물 금리차의 변화를 비교합니다.</p>
+  <div class="ml-v421-guide-grid">
+    <div><b>Bull Steepening</b><span>단기 −30bp · 10년 −10bp</span><small>둘 다 하락, 금리차 +20bp</small></div>
+    <div><b>Bear Steepening</b><span>단기 +10bp · 10년 +30bp</span><small>둘 다 상승, 금리차 +20bp</small></div>
+    <div><b>Bull Flattening</b><span>단기 −10bp · 10년 −30bp</span><small>둘 다 하락, 금리차 −20bp</small></div>
+    <div><b>Bear Flattening</b><span>단기 +30bp · 10년 +10bp</span><small>둘 다 상승, 금리차 −20bp</small></div>
+  </div><p class="ml-v421-guide-foot">두 만기의 금리 방향이 반대라면 Bull/Bear로 무리하게 묶지 않고 ‘혼합 변동’으로 설명합니다. 역전 구간에서 금리차가 0bp에 가까워지면 ‘역전 폭 축소’라고 함께 표시합니다.</p>
+</div>`}
+
 function miniCurveShape(type){const paths={normal:'M8 56 C38 53 59 34 110 12',flat:'M8 37 C36 36 76 35 110 35',inverted:'M8 12 C43 20 73 44 110 55'};
  return `<svg viewBox="0 0 120 72" aria-hidden="true"><path d="M6 8V62H115" fill="none" stroke="#d7dfeb" stroke-width="1"/><path d="${paths[type]}" stroke="${type==='normal'?'#2b7f6b':type==='flat'?'#b28736':'#bd626d'}" stroke-width="3" fill="none" stroke-linecap="round"/></svg>`;
 }
@@ -192,7 +258,8 @@ function curveEducation(country){return `<details class="ml-v410-education"><sum
  <div class="ml-v410-defgrid"><p><b>① Steepening — 장단기 금리차 확대</b>장기금리에서 단기금리를 뺀 값이 더 커진다는 뜻입니다. 장기금리가 더 크게 오르거나, 단기금리가 더 크게 내려도 발생할 수 있어요.<small class="ml-v410-explain-example">예: 10년−2년 금리차가 +0.5%p → +1.0%p</small></p><p><b>② Flattening — 장단기 금리차 축소</b>장기금리에서 단기금리를 뺀 값이 줄어드는 변화입니다. 보통 우상향 곡선에서는 기울기가 완만해져요.<small class="ml-v410-explain-example">예: 10년−2년 금리차가 +1.0%p → +0.5%p</small></p><p><b>③ Bull / Bear — 금리의 상승·하락 방향</b><strong>Bull</strong>은 국채금리가 전반적으로 내리는 움직임, <strong>Bear</strong>는 전반적으로 오르는 움직임을 말합니다. 기존 채권의 가격은 일반적으로 금리와 반대 방향으로 움직여요.<small class="ml-v410-explain-example">예: 금리가 함께 내리면서 금리차가 커지면 Bull Steepening</small></p><p><b>④ 혼합 변동 — 장기·단기금리 방향이 다를 때</b>예를 들어 단기금리는 내려가고 장기금리는 올라갈 수도 있습니다. 이때도 금리차는 계산할 수 있지만, 전체 금리가 한 방향으로 움직였다고 보기 어려우므로 Bull/Bear로 단정하지 않아요.<small class="ml-v410-explain-example">예: 2년물 −5bp, 10년물 +3bp → 금리차 +8bp</small></p></div>
  <p class="ml-v410-explain-caution">※ 이미 장단기 금리가 역전되어 금리차가 음수인 경우에는 주의가 필요합니다. 예를 들어 −1.0%p → −0.5%p는 역전 폭이 줄어든 것이고, −0.5%p → −1.0%p는 역전이 심해진 것입니다. '가팔라짐/평탄해짐'만으로 해석하지 마세요.</p>
  <p class="ml-v410-small">미국 H.15 수익률은 고정만기 국채수익률(CMT)로, 특정 개별 국채 한 종목의 체결 수익률과 동일하지 않을 수 있습니다. 국가별 산출 방식도 서로 다릅니다.</p>
- </details>`}
+   ${curveFourCases421()}
+  </details>`}
 function svgCurve(now,base,tenors){const W=880,H=300,L=64,R=851,T=22,B=254,keys=tenors;
  const values=keys.map(t=>now.rates[t]).concat(base?keys.map(t=>base.rates[t]):[]),rawMin=Math.min(...values),rawMax=Math.max(...values),pad=Math.max(.25,(rawMax-rawMin)*.2),lo=rawMin-pad,hi=rawMax+pad;
  const x=i=>L+i*(R-L)/(keys.length-1),y=v=>T+(hi-v)/(hi-lo)*(B-T);
