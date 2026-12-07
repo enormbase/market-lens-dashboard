@@ -29,20 +29,24 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Fetch official H.15 Treasury 3M 2Y 5Y 10Y 30Y via FRED
+      - name: Fetch official H.15 Treasury 11 tenors via unified FRED CSV
         id: treasury_rates
-        # If Treasury is temporarily unavailable, retain the last verified JSON
-        # and continue Fed/SOFR collection and Pages deployment.
+        # Use one official source response for both 5 individual yields and
+        # the 11-tenor curve. Keep the prior verified JSON on source failure.
         continue-on-error: true
-        run: python3 update_us10y.py
+        run: python3 update_us_h15_joint.py --apply
 
       - name: Warn when Treasury official feed fails
         if: ${{ steps.treasury_rates.outcome == 'failure' }}
         run: echo '::warning title=FRED H15 feed unavailable::Using last verified Treasury files. Check observation dates and retry FRED.'
 
-      - name: Build official US yield curve (11 tenors)
+      - name: Validate US Treasury rates and US yield curve consistency
+        id: us_curve_consistency
         continue-on-error: true
-        run: python3 update_curve_us.py
+        run: python3 update_us_h15_joint.py --validate-local
+      - name: Warn when US Treasury curve consistency check fails
+        if: ${{ steps.us_curve_consistency.outcome == 'failure' }}
+        run: echo '::warning title=US Treasury curve consistency failed::Check five Treasury JSONs and curve_us.json.'
       - name: Build official Japan yield curve (9 tenors)
         continue-on-error: true
         run: python3 update_curve_jp.py
