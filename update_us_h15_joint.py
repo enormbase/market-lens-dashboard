@@ -42,19 +42,87 @@ SOURCE = 'Federal Reserve Board H.15 via FRED, Federal Reserve Bank of St. Louis
 
 
 def get_csv() -> str:
+    """Fetch 11 official FRED series in small batches, with single-series fallback.
+
+    No CSV row is synthesized: missing observations remain blank; downstream
+    parse() and common-date curve validation use only real dated observations.
+    """
+    import time
     if shutil.which('curl') is None:
         raise RuntimeError('curl 실행 파일 없음')
-    cmd = [
-        'curl', '-fLsS', '--connect-timeout', '15', '--max-time', '90',
-        '--retry', '2', '--retry-delay', '2',
-        '-H', 'Cache-Control: no-cache', '-H', 'Pragma: no-cache',
-        FRED_URL,
-    ]
-    p = subprocess.run(cmd, capture_output=True, timeout=250, check=False)
-    if p.returncode:
-        raise RuntimeError('FRED H.15 통합 CSV 접속 오류 '
-                           f'(curl {p.returncode}): {p.stderr.decode(errors="replace")[:200]}')
-    return p.stdout.decode('utf-8-sig', errors='strict')
+
+    ids = list(TENORS.values())
+    # Many FRED graph exports support only a small number of graph series.
+    batches = [ids[i:i + 4] for i in range(0, len(ids), 4)]
+    rows_by_date: dict[str, dict[str, str]] = {}
+
+    def fetch_csv(series_ids: list[str]) -> str:
+        # Keep the historical window fixed rather than silently losing 2015 data.
+        url = ('https://fred.stlouisfed.org/graph/fredgraph.csv?id='
+               + ','.join(series_ids) + '&cosd=2015-01-01')
+        cmd = ['curl', '-fLsS', '--connect-timeout', '15', '--max-time', '65',
+               '--retry', '2', '--retry-delay', '2',
+               '-H', 'Cache-Control: no-cache', url]
+        p = subprocess.run(cmd, capture_output=True, timeout=210, check=False)
+        if p.returncode != 0:
+            msg = p.stderr.decode(errors='replace').strip().replace('\n', ' ')
+            raise RuntimeError(f'FRED CSV curl {p.returncode}: {msg[:220]}')
+        try:
+            result = p.stdout.decode('utf-8-sig', errors='strict')
+        except UnicodeError as exc:
+            raise RuntimeError('FRED CSV 문자 인코딩 오류') from exc
+        if len(result) < 100 or '<html' in result[:500].lower():
+            raise RuntimeError('FRED CSV 응답이 비어 있거나 HTML 오류 페이지입니다')
+        return result
+
+    def parse_batch(text: str, requested: list[str]) -> dict[str, dict[str, str]]:
+        reader = csv.DictReader(io.StringIO(text))
+        header = reader.fieldnames or []
+        date_key = 'observation_date' if 'observation_date' in header else ('DATE' if 'DATE' in header else None)
+        if not date_key or not set(requested).issubset(set(header)):
+            raise ValueError(f'FRED CSV 컬럼 불일치: requested={requested}, received={header}')
+        parsed: dict[str, dict[str, str]] = {}
+        for row in reader:
+            day = (row.get(date_key) or '').strip()
+            try:
+                dt.date.fromisoformat(day)
+            except ValueError:
+                continue
+            parsed[day] = {sid: (row.get(sid) or '').strip() for sid in requested}
+        if not parsed:
+            raise ValueError('FRED CSV 관측 행 없음')
+        return parsed
+
+    def store(rows: dict[str, dict[str, str]]) -> None:
+        for day, cells in rows.items():
+            target = rows_by_date.setdefault(day, {})
+            target.update(cells)
+
+    for batch in batches:
+        try:
+            store(parse_batch(fetch_csv(batch), batch))
+            print(f'FRED 묶음 수집 성공: {", ".join(batch)}')
+        except (RuntimeError, ValueError) as err:
+            print(f'FRED 묶음 요청 실패 ({", ".join(batch)}): {err}; 개별 시계열 재시도')
+            # No partial batch is accepted; each constituent must succeed.
+            for sid in batch:
+                try:
+                    store(parse_batch(fetch_csv([sid]), [sid]))
+                    print(f'  FRED 개별 수집 성공: {sid}')
+                except (RuntimeError, ValueError) as single_err:
+                    raise RuntimeError(
+                        f'FRED 공식 자료 {sid}도 수집 실패: {single_err}. 기존 JSON 보존'
+                    ) from single_err
+                time.sleep(0.4)
+        time.sleep(0.5)
+
+    out = io.StringIO()
+    writer = csv.writer(out, lineterminator='\n')
+    writer.writerow(['observation_date', *ids])
+    for day in sorted(rows_by_date):
+        record = rows_by_date[day]
+        writer.writerow([day, *(record.get(sid, '') for sid in ids)])
+    return out.getvalue()
 
 
 def parse(text: str, today: dt.date) -> dict[str, dict[str, float]]:
