@@ -36,13 +36,14 @@ function miniSVG(data){
  const d=vals.map((v,i)=>(i?'L':'M')+(2+i*94/(vals.length-1)).toFixed(1)+','+(27-(v-min)/range*23).toFixed(1)).join(' ');
  return `<svg viewBox="0 0 98 32" aria-hidden="true"><path d="${d}" fill="none" stroke="#286cb8" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg>`;
 }
+function mlListDay(v){const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(String(v||''));if(!m)return String(v||'');const day=Number(m[2])+'월 '+Number(m[3])+'일';return Number(m[1])===new Date().getFullYear()?day:Number(m[1])+'년 '+day;}
 function analysisItem(type,key){
  const spread=type==='spread',names={spread:{'2Y':'미국 국채 10년−2년','3M':'미국 국채 10년−3개월'},curve:{US:'미국 국채 수익률곡선',KR:'한국 국채 수익률곡선',JP:'일본 국채 수익률곡선'}};
  const name=names[type][key];let value='공식 연동 중',change='상세 보기',sub='관측치 확인 중',spark='';
- if(spread){const a=commonSpread(key);if(a.length>=2){const last=a.at(-1),prev=a.at(-2);value=signed(last.bp)+'bp';change=signed(Math.round((last.bp-prev.bp)*10)/10)+'bp';sub='🇺🇸 미국 · 공식 '+last.date+' · 이전 관측 대비';spark=miniSVG(a.slice(-60).map(p=>p.bp))}}
- else{const c=state.curves[key],tenors=TENORS[key];if(c?.snapshots?.length){const now=c.snapshots.at(-1);value=tenors.length+'개 만기';change='곡선 보기';sub=({US:'🇺🇸',KR:'🇰🇷',JP:'🇯🇵'})[key]+' '+TNAME[key]+' · 공식 '+now.date;spark=miniSVG(tenors.map(t=>now.rates[t]));}}
+ if(spread){const a=commonSpread(key);if(a.length>=2){const last=a.at(-1),prev=a.at(-2);value=signed(last.bp)+'bp';change=signed(Math.round((last.bp-prev.bp)*10)/10)+'bp';sub='🇺🇸 미국 · '+mlListDay(last.date)+' 기준 · 이전 관측 대비';spark=miniSVG(a.slice(-60).map(p=>p.bp))}}
+ else{const c=state.curves[key],tenors=TENORS[key];if(c?.snapshots?.length){const now=c.snapshots.at(-1);value=tenors.length+'개 만기';change='곡선 보기';sub=({US:'🇺🇸',KR:'🇰🇷',JP:'🇯🇵'})[key]+' '+TNAME[key]+' · '+mlListDay(now.date)+' 기준';spark=miniSVG(tenors.map(t=>now.rates[t]));}}
  if(!spark)spark=miniSVG(null);
- return `<button type="button" class="metric-row ml-v410-analysis-row" data-v410-type="${type}" data-v410-key="${key}" title="${name} 상세 분석 열기"><span class="metric-name">${name}<span class="metric-sub">${sub}</span></span><span class="row-mini ml-v410-mini">${spark}</span><span class="metric-value">${value}</span><span class="metric-chg ml-v410-link">${change}</span></button>`;
+ return `<button type="button" class="metric-row ml-v410-analysis-row" data-v410-type="${type}" data-v410-key="${key}" title="${name} 상세 분석 열기"><span class="metric-name">${name}<span class="metric-sub">${sub}</span>${typeof window.mlRefreshBadge==='function' && sub.includes(' 기준') ? window.mlRefreshBadge({id:type==='spread'?'SPREAD_US':'CURVE_'+key,region:type==='spread'?'US':key,real:true,name:name}) : ''}</span><span class="row-mini ml-v410-mini">${spark}</span><span class="metric-value">${value}</span><span class="metric-chg ml-v410-link">${change}</span></button>`;
 }
 function refreshAnalysisRows(){
  const page=document.getElementById('sectors'),listing=document.getElementById('catalog-list'),heading=document.getElementById('catalog-heading');

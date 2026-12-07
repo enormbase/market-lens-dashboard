@@ -48,6 +48,7 @@ jobs:
         if: ${{ steps.us_curve_consistency.outcome == 'failure' }}
         run: echo '::warning title=US Treasury curve consistency failed::Check five Treasury JSONs and curve_us.json.'
       - name: Build official Japan yield curve (9 tenors)
+        id: jp_curve
         continue-on-error: true
         run: python3 update_curve_jp.py
       - name: Build official Korea yield curve (8 tenors)
@@ -115,9 +116,11 @@ jobs:
         if: ${{ steps.call_kr_rate.outcome == 'failure' }}
         run: echo '::warning title=Korea call-rate refresh failed::Keeping the prior verified data, if available.'
       - name: Fetch official Federal Reserve policy target range (FRED)
+        id: fed_target
         run: python3 update_fed.py
 
       - name: Fetch official SOFR daily observations (New York Fed)
+        id: sofr_rate
         # Preserve previous verified SOFR JSON if the source is temporarily unavailable.
         continue-on-error: true
         run: python3 update_sofr.py
@@ -299,6 +302,28 @@ jobs:
 
           touch _site/.nojekyll
 
+      - name: Publish per-series check status (workflow outcomes and stored JSON validation)
+        env:
+          ML_AUDIT_RESULT: ${{ steps.marketlens_data_audit.outcome }}
+          ML_SOURCE_US: ${{ steps.treasury_rates.outcome }}
+          ML_SOURCE_JP: ${{ steps.jp_curve.outcome }}
+          ML_SOURCE_KR: ${{ steps.kr_curve.outcome }}
+          ML_SOURCE_BOK: ${{ steps.bok_rate.outcome }}
+          ML_SOURCE_CD: ${{ steps.cd91_rate.outcome }}
+          ML_SOURCE_CALL: ${{ steps.call_kr_rate.outcome }}
+          ML_SOURCE_FED: ${{ steps.fed_target.outcome }}
+          ML_SOURCE_SOFR: ${{ steps.sofr_rate.outcome }}
+          ML_SOURCE_EFFR: ${{ steps.effr_rate.outcome }}
+          ML_SOURCE_TONA: ${{ steps.tona_rate.outcome }}
+          ML_SOURCE_BOJ: ${{ steps.boj_policy.outcome }}
+          ML_SOURCE_RBA: ${{ steps.rba_policy.outcome }}
+          ML_SOURCE_RBA_DECISION: ${{ steps.rba_decision.outcome }}
+        run: |
+          mkdir -p _site/data _site/assets
+          cp assets/refresh_badges.js _site/assets/
+          python3 generate_marketlens_check_status.py --audit-log "$RUNNER_TEMP/marketlens_audit.log" --output _site/data/refresh_status.json
+          test -s _site/assets/refresh_badges.js && test -s _site/data/refresh_status.json
+          grep -q 'assets/refresh_badges.js' _site/index.html
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v6
 

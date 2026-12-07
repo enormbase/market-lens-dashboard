@@ -1,0 +1,61 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Create a *deployment-only* file describing the last completed JSON audit.
+
+The timestamp means 'this workflow checked the stored file', NOT 'the
+source published a new observation' and not necessarily successful source
+re-access. The separate collector outcome is represented explicitly.
+"""
+import argparse
+import datetime as dt
+import json
+import os
+import re
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+SOURCE_FOR_FILE = {
+    'us3m.json': 'us', 'us2y.json': 'us', 'us5y.json': 'us',
+    'us10y.json': 'us', 'us30y.json': 'us', 'curve_us.json': 'us',
+    'curve_jp.json': 'jp', 'curve_kr.json': 'kr',
+    'bok_rate.json': 'bok', 'cd91.json': 'cd', 'call_kr.json': 'call',
+    'fed_target.json': 'fed', 'sofr.json': 'sofr', 'effr.json': 'effr',
+    'tona.json': 'tona', 'boj_policy.json': 'boj',
+    'rba_policy.json': 'rba', 'rba_decision.json': 'rba_decision',
+}
+
+def main():
+    p=argparse.ArgumentParser()
+    p.add_argument('--audit-log', required=True)
+    p.add_argument('--output', required=True)
+    args=p.parse_args()
+    contents=Path(args.audit_log).read_text(encoding='utf-8') if Path(args.audit_log).exists() else ''
+    found={}
+    for state, name in re.findall(r'^\[(확인|주의|미검사)\]\s+([\w-]+\.json)\s*$', contents, re.M):
+        found[name] = (state == '확인')
+    # Do not turn all data green on a failed/missing audit.
+    audit_ok = os.getenv('ML_AUDIT_RESULT', '') == 'success'
+    statuses={}
+    for fname, src in SOURCE_FOR_FILE.items():
+        if fname not in found:
+            continue
+        outcome=os.getenv('ML_SOURCE_'+src.upper(), '').lower()
+        statuses[fname] = {
+            'audit_ok': bool(found[fname] and audit_ok),
+            'collector_outcome': outcome if outcome in ('success', 'failure', 'skipped') else 'unknown',
+        }
+    checked=dt.datetime.now(ZoneInfo('Asia/Seoul'))
+    result={
+        'schema': 1, 'checked_at_kst': checked.isoformat(timespec='seconds'),
+        'date_kst': checked.date().isoformat(),
+        'meaning': 'Workflow step outcome plus audit of stored JSON; NOT an assertion that upstream published new observations or that a network download succeeded',
+        'files': statuses,
+    }
+    target=Path(args.output)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps(result, ensure_ascii=False, indent=2)+'\n', encoding='utf-8')
+    print(f'Published {target}: {len(statuses)} audited file statuses, audit={audit_ok}')
+    for fname, st in sorted(statuses.items()):
+        print(f'  {fname}: audit={st["audit_ok"]} collector={st["collector_outcome"]}')
+
+if __name__=='__main__': main()

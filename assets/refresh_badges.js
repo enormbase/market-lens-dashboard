@@ -1,0 +1,53 @@
+/* Market Lens: trustworthy two-date labels for the unified indicator list.
+   Never substitutes a page-view time for an official observation date. */
+(function(){
+  'use strict';
+  const FILES={
+    BOK:'bok_rate.json',FED:'fed_target.json',RBA:'rba_policy.json',BOJ:'boj_policy.json',
+    SPREAD_US:'curve_us.json', CURVE_US:'curve_us.json', CURVE_KR:'curve_kr.json', CURVE_JP:'curve_jp.json',
+    SOFR:'sofr.json',EFFR:'effr.json',TONA:'tona.json',CD91:'cd91.json',CALL_KR:'call_kr.json',
+    UST3M:'us3m.json',UST2:'us2y.json',UST5:'us5y.json',UST10:'us10y.json',UST30:'us30y.json',
+    KTB2:'curve_kr.json',KTB3:'curve_kr.json',KTB5:'curve_kr.json',KTB10:'curve_kr.json',KTB30:'curve_kr.json',
+    JGB2:'curve_jp.json',JGB5:'curve_jp.json',JGB10:'curve_jp.json',JGB30:'curve_jp.json'
+  };
+  let snapshot=null;
+  function sourceFile(d){
+    if(FILES[d.id])return FILES[d.id];
+    if(/장단기\s*금리차|수익률곡선/.test(d.name||'')){
+      return {US:'curve_us.json',KR:'curve_kr.json',JP:'curve_jp.json'}[d.region]||null;
+    }
+    return null;
+  }
+  function ageDays(ts){
+    const t=Date.parse(ts||'');
+    return Number.isFinite(t)?(Date.now()-t)/86400000:Infinity;
+  }
+  window.mlRefreshBadge=function(d){
+    if(!d||!d.real||!snapshot||!snapshot.files)return '';
+    const file=sourceFile(d);
+    const info=file&&snapshot.files[file];
+    if(!info)return ''; // No unsupported claim for demo or unrecognized official series.
+    const ok=info.audit_ok===true && info.collector_outcome==='success';
+    const elapsed=ageDays(snapshot.checked_at_kst);
+    const recent=elapsed>=-0.1 && elapsed<=3;
+    const meetingPending=d.id==='RBA' && snapshot.files['rba_decision.json']?.audit_ok!==true;
+    const healthy=ok && recent && !meetingPending;
+    const stale=ok && (!recent || meetingPending);
+    const type=healthy?'good':stale?'warn':info.collector_outcome==='failure'||info.audit_ok===false?'bad':'unknown';
+    const date=/^\d{4}-\d{2}-\d{2}$/.test(snapshot.date_kst||'')?snapshot.date_kst:'';
+    const shortDate=date?Number(date.slice(5,7))+'월 '+Number(date.slice(8,10))+'일':'';
+    const label=healthy?shortDate+' 확인 완료':stale?(meetingPending?shortDate+' 금리 확인 · 회의 재확인 중':shortDate+' 마지막 확인'):
+      info.collector_outcome==='failure'?'자료 수집 실패':info.audit_ok===false?'자료 검증 필요':'확인 대기';
+    const title=ok?'자동수집 단계 정상 종료 및 저장된 JSON 품질 검사 통과. 실제 신규 관측치 발표나 원천 서버 직접 수신 여부를 보증하지 않습니다.':'자동수집 단계 실패·지연 또는 저장 JSON 검사 미완료. 이전 값이 유지될 수 있습니다.';
+    return `<span class="ml-checked ml-checked-${type}" title="${title}"><i aria-hidden="true"></i>${label}</span>`;
+  };
+  fetch('data/refresh_status.json?mlrefresh='+Date.now(),{cache:'no-store'})
+    .then(r=>{if(!r.ok)throw new Error('freshness status absent');return r.json();})
+    .then(data=>{
+      if(data&&data.schema===1&&data.files&&typeof data.checked_at_kst==='string'){
+        snapshot=data;
+        if(typeof renderSectors==='function')renderSectors();
+      }
+    })
+    .catch(()=>{/* No green dot when the status manifest is absent/unverified. */});
+})();

@@ -421,6 +421,76 @@ def check_fomc_decision(data, out):
     out["notes"].append("실제 정책 발표의 완전성·최신성은 공식 사이트 대조가 필요함")
 
 
+
+def check_rba_decision(data, out, data_dir):
+    """Validate stored RBA meeting evidence, not the current live decision."""
+    if not isinstance(data, dict) or data.get('series') != 'RBA_DECISION' or data.get('country') != 'AU':
+        out['errors'].append('RBA 결정 JSON의 series/country 식별자 오류')
+        return
+    m = data.get('latest_meeting')
+    if not isinstance(m, dict):
+        out['errors'].append('RBA latest_meeting 객체가 없습니다')
+        return
+    meeting_day = check_date(m.get('date'), 'latest_meeting.date', out)
+    effective_day = check_date(m.get('effective_date'), 'latest_meeting.effective_date', out)
+    if meeting_day and effective_day and effective_day < meeting_day:
+        out['errors'].append('RBA 금리 적용일이 회의일보다 빠름')
+    before = check_rate(m.get('before'), 'latest_meeting.before', out)
+    after = check_rate(m.get('after'), 'latest_meeting.after', out)
+    bp = check_rate(m.get('change_bp'), 'latest_meeting.change_bp', out)
+    action = m.get('action')
+    if action not in ('hike', 'cut', 'hold'):
+        out['errors'].append('RBA action은 hike/cut/hold 중 하나여야 함')
+    for label, val in (('before', before), ('after', after)):
+        if val is not None and not -5 <= val <= 30:
+            out['errors'].append(f'RBA {label} 금리 비정상 범위: {val}')
+    if before is not None and after is not None and bp is not None:
+        actual = round((after - before) * 100, 4)
+        if abs(actual - bp) > 0.11:
+            out['errors'].append(f'RBA 금리 변동 계산 불일치: {actual:+.2f}bp vs {bp:+.2f}bp')
+        expected = 'hike' if bp > 0.1 else 'cut' if bp < -0.1 else 'hold'
+        if action in ('hike', 'cut', 'hold') and expected != action:
+            out['errors'].append(f'RBA 액션과 변동폭 불일치: {action}, {bp}bp')
+    url = m.get('statement_url')
+    if not isinstance(url, str) or not re.fullmatch(r'https://www\.rba\.gov\.au/media-releases/\d{4}/mr-\d{2}-\d{2}\.html', url):
+        out['errors'].append('RBA 공식 발표문 링크의 형식/호스트 오류')
+    source_url = data.get('source_url')
+    if not isinstance(source_url, str) or not source_url.startswith('https://www.rba.gov.au/'):
+        out['warnings'].append('RBA 공식 자료 출처 URL 확인 필요')
+    next_day = None
+    if data.get('next_scheduled_decision_date') is not None:
+        next_day = check_date(data['next_scheduled_decision_date'], 'next_scheduled_decision_date', out, allow_future=True)
+        if meeting_day and next_day and next_day <= meeting_day:
+            out['errors'].append('RBA 다음 회의 예정일이 마지막 회의일 이후가 아님')
+    if meeting_day:
+        out['notes'].append(f'RBA 마지막 저장 회의 {meeting_day} / {action} / {before} → {after}% / {bp}bp')
+    if next_day and out['today'] >= next_day:
+        out['warnings'].append(f'다음 RBA 회의 예정일 {next_day} 도달: 새 공식 발표를 별도 확인해야 함 (저장 발표가 틀렸다는 뜻은 아님)')
+    # Cross-check only the effective-date value, not other future policy decisions.
+    path = data_dir / 'rba_policy.json'
+    if not path.is_file():
+        out['warnings'].append('교차 확인용 rba_policy.json을 찾지 못함')
+        return
+    try:
+        policy = json.loads(path.read_text(encoding='utf-8-sig'))
+        points = policy.get('points') if isinstance(policy, dict) else None
+        if not isinstance(points, list):
+            out['warnings'].append('RBA 정책금리 시계열 points 구조를 교차 확인할 수 없음')
+            return
+        matches = [p for p in points if isinstance(p, dict) and parse_day(p.get('date')) == effective_day]
+        if after is not None and len(matches) == 1:
+            target = finite(matches[0].get('value'))
+            if target is None or abs(target-after)>0.011:
+                out['errors'].append('RBA 회의 결정 금리와 정책금리 적용일 자료가 일치하지 않음')
+        elif not matches:
+            out['notes'].append('RBA 적용일에 금리 변경 기록이 없는 회의일 수 있어 직접 비교 생략')
+        else:
+            out['warnings'].append('RBA 정책금리 적용일 중복 항목 검증 필요')
+    except Exception as exc:
+        out['warnings'].append('RBA 정책금리 파일 교차 확인 실패: '+str(exc)[:90])
+    out['notes'].append('회의의 실제 최신성·발표문 진위는 외부 원문 확인이 필요함')
+
+
 def check_file(path, today, max_age):
     out = record(path.name, today)
     try:
@@ -437,6 +507,8 @@ def check_file(path, today, max_age):
         check_bok_decision(data, out)
     elif name == "fomc_decision.json":
         check_fomc_decision(data, out)
+    elif name == "rba_decision.json":
+        check_rba_decision(data, out, path.parent)
     else:
         check_standard(data, out, max_age)
     return out
