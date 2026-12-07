@@ -139,6 +139,20 @@ jobs:
       - name: Warn when BIS BOJ policy refresh fails
         if: ${{ steps.boj_policy.outcome == 'failure' }}
         run: echo '::warning title=Japan policy-rate collection failed::Retain previous verified BOJ policy JSON; check BIS API.'
+      - name: Fetch official Australia RBA Cash Rate Target (effective dates)
+        id: rba_policy
+        continue-on-error: true
+        run: python3 update_rba_policy.py
+      - name: Warn when official RBA policy history refresh fails
+        if: ${{ steps.rba_policy.outcome == 'failure' }}
+        run: echo '::warning title=RBA policy data unavailable::Retaining prior verified RBA JSON; no demo fallback.'
+      - name: Fetch RBA Monetary Policy Board verified decision (official statement)
+        id: rba_decision
+        continue-on-error: true
+        run: python3 update_rba_decision.py
+      - name: Warn when RBA decision release cannot be refreshed
+        if: ${{ steps.rba_decision.outcome == 'failure' }}
+        run: echo '::warning title=RBA decision source unavailable::Retaining last independently verified statement; UI marks stale decisions as pending.'
       - name: Fetch official FOMC statement and meeting result (Fed cross-check)
         # A new FOMC decision can precede the new effective-date FRED observation;
         # keep the previous verified snapshot, and allow Treasury/Fed deployment.
@@ -233,6 +247,8 @@ jobs:
            if [ -f data/effr.json ]; then git add data/effr.json; fi
            if [ -f data/tona.json ]; then git add data/tona.json; fi
           if [ -f data/boj_policy.json ]; then git add data/boj_policy.json; fi
+          if [ -f data/rba_policy.json ]; then git add data/rba_policy.json; fi
+          if [ -f data/rba_decision.json ]; then git add data/rba_decision.json; fi
           for curve in data/curve_us.json data/curve_jp.json data/curve_kr.json; do
             if [ -f "$curve" ]; then git add "$curve"; fi
           done
@@ -258,6 +274,8 @@ jobs:
            if [ -f data/cd91.json ]; then cp data/cd91.json _site/data/; fi
            if [ -f data/call_kr.json ]; then cp data/call_kr.json _site/data/; fi
           if [ -f data/boj_policy.json ]; then cp data/boj_policy.json _site/data/; fi
+          if [ -f data/rba_policy.json ]; then cp data/rba_policy.json _site/data/; fi
+          if [ -f data/rba_decision.json ]; then cp data/rba_decision.json _site/data/; fi
           mkdir -p _site/assets
           cp assets/yield_analysis.css assets/yield_analysis.js assets/kr_treasury_live.js assets/bok_policy_live.js assets/cd91_live.js assets/call_kr_live.js assets/effr_live.js _site/assets/ && test -s _site/assets/kr_treasury_live.js && test -s _site/assets/bok_policy_live.js && grep -q 'assets/kr_treasury_live.js' _site/index.html && grep -q 'assets/bok_policy_live.js' _site/index.html && test -s _site/assets/cd91_live.js && grep -q 'assets/cd91_live.js' _site/index.html && test -s _site/assets/call_kr_live.js && grep -q 'assets/call_kr_live.js' _site/index.html && test -s _site/assets/effr_live.js && grep -q 'assets/effr_live.js' _site/index.html
           cp assets/tona_live.js _site/assets/ && test -s _site/assets/tona_live.js && grep -q 'assets/tona_live.js' _site/index.html
@@ -273,6 +291,7 @@ jobs:
           cp assets/compare_zoom.js _site/assets/ && test -s _site/assets/compare_zoom.js && grep -q 'assets/compare_zoom.js' _site/index.html
           cp assets/detail_zoom.js _site/assets/ && test -s _site/assets/detail_zoom.js && grep -q 'assets/detail_zoom.js' _site/index.html
           cp assets/home_official.js _site/assets/ && test -s _site/assets/home_official.js && grep -q 'assets/home_official.js' _site/index.html
+          cp assets/rba_policy_live.js _site/assets/ && test -s _site/assets/rba_policy_live.js && grep -q 'assets/rba_policy_live.js' _site/index.html
 
           touch _site/.nojekyll
 

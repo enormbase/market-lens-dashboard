@@ -66,6 +66,19 @@
       (id === 'FED' ? real(p.lower) && real(p.upper) && p.upper >= p.lower : real(p.value)))
       .slice().sort((a, b) => a.date.localeCompare(b.date));
     if (dates.length < 2) return [];
+    if (id === 'RBA') {
+      // Chart bounds are policy-in-force dates, not new daily observations.
+      // Keep d.series as RBA-published effective-date events ONLY.
+      const end = new Date().toISOString().slice(0,10);
+      const cutoff = iso(ms(end) - (DETAIL_DAYS[detailPeriod] || 1828) * DAY);
+      const earlier = dates.filter(p=>p.date<=cutoff).at(-1);
+      const visible = dates.filter(p=>p.date>cutoff&&p.date<=end);
+      const res = earlier?[{date:cutoff,vals:[earlier.value]}]:[{date:cutoff,vals:[null]}];
+      for (const event of visible) res.push({date:event.date,vals:[event.value]});
+      const last = dates.filter(p=>p.date<=end).at(-1);
+      if (last && res.at(-1).date!==end) res.push({date:end,vals:[last.value]});
+      return res;
+    }
     const end = dates[dates.length - 1].date;
     const cutoff = iso(ms(end) - (DETAIL_DAYS[detailPeriod] || 1828) * DAY);
     const n = id === 'FED' ? 2 : 1;
@@ -470,7 +483,7 @@
       resetSelection();
     }
     const res = originalOpenDetail.apply(this, arguments);
-    if (id === 'FED' || id === 'BOK' || id === 'BOJ') {
+    if (id === 'FED' || id === 'BOK' || id === 'BOJ' || id === 'RBA') {
       state.kind = 'policy';
       state.full = policyRows(id);
       state.shown = filterRows(state.full, state.zoom);

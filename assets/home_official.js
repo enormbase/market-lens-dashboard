@@ -20,7 +20,7 @@
     #ml-home-official .ml-ho-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:14px}
     #ml-home-official h2{font-size:17px;font-weight:850;letter-spacing:-.4px;margin:0;color:#172a43}
     #ml-home-official .ml-ho-sub{font-size:11px;color:#8a99ae}
-    #ml-home-official .ml-ho-countries{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+    #ml-home-official .ml-ho-countries{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
     #ml-home-official .ml-ho-country{border:1px solid #e6ebf3;border-radius:13px;padding:13px 14px 8px;min-width:0;background:#fbfcfe}
     #ml-home-official .ml-ho-country h3{font-size:13px;font-weight:830;margin:0 0 7px;color:#30496b}
     #ml-home-official .ml-ho-rate{width:100%;display:flex;justify-content:space-between;gap:9px;align-items:center;text-align:left;background:transparent;border:0;border-top:1px solid #ebeff5;padding:10px 0 9px;color:#273954}
@@ -35,8 +35,8 @@
     #ml-home-official .ml-ho-links button{border:1px solid #dce5f0;background:#fff;border-radius:8px;padding:7px 10px;font-size:11px;font-weight:750;color:#45658f;cursor:pointer}
     #ml-home-official .ml-ho-links button:hover{background:#eff5ff;border-color:#c3d6f3}
     #ml-home-official .ml-ho-foot{font-size:10px;line-height:1.65;color:#93a1b4;margin:11px 0 0}
-    @media(max-width:1100px){#ml-home-official .ml-ho-countries{grid-template-columns:1fr}}
-    @media(max-width:670px){#ml-home-official{padding:16px 13px}#ml-home-official .ml-ho-countries{gap:8px}}
+    @media(max-width:1100px){#ml-home-official .ml-ho-countries{grid-template-columns:repeat(2,minmax(0,1fr))}}
+    @media(max-width:670px){#ml-home-official{padding:16px 13px}#ml-home-official .ml-ho-countries{grid-template-columns:1fr;gap:8px}}
   `;
   const style = document.createElement('style');
   style.id = 'ml-home-official-style';
@@ -46,13 +46,14 @@
   const panel = document.createElement('section');
   panel.id = 'ml-home-official';
   panel.className = 'panel';
-  panel.setAttribute('aria-label', '한·미·일 공식 금리 빠른 확인');
+  panel.setAttribute('aria-label', '한·미·일·호주 공식 금리 빠른 확인');
   parent.insertAdjacentElement('afterend', panel);
 
   const groups = [
     { country:'🇰🇷 한국', list:[['BOK','기준금리'],['CALL_KR','콜금리'],['CD91','CD금리 91일'],['KTB10','국고채 10년']] },
     { country:'🇺🇸 미국', list:[['FED','Fed 목표범위'],['EFFR','EFFR'],['SOFR','SOFR'],['UST10','국채 10년']] },
-    { country:'🇯🇵 일본', list:[['BOJ','BOJ 정책금리'],['TONA','TONA'],['JGB10','국채 10년']] }
+    { country:'🇯🇵 일본', list:[['BOJ','BOJ 정책금리'],['TONA','TONA'],['JGB10','국채 10년']] },
+    { country:'🇦🇺 호주', list:[['RBA','RBA 기준금리']] }
   ];
   const shortcuts = [
     ['curve','KR','한국 수익률곡선'],
@@ -82,12 +83,12 @@
       return `<div class="ml-ho-rate"><span class="ml-ho-name">${esc(label)}</span><span class="ml-ho-wait">공식 연동 확인 중</span></div>`;
     }
     const current = formatRate(d);
-    return `<button class="ml-ho-rate" type="button" data-ml-ho-id="${esc(id)}" aria-label="${esc(d.name)} 상세 보기"><span class="ml-ho-name">${esc(label)}<small class="ml-ho-date">관측일 ${esc(d.asOf)}</small></span><span class="ml-ho-value">${esc(current)}</span></button>`;
+    return `<button class="ml-ho-rate" type="button" data-ml-ho-id="${esc(id)}" aria-label="${esc(d.name)} 상세 보기"><span class="ml-ho-name">${esc(label)}<small class="ml-ho-date">${d.id==='RBA'?'적용일':'관측일'} ${esc(d.asOf)}</small></span><span class="ml-ho-value">${esc(current)}</span></button>`;
   }
   function render() {
     const countryHTML = groups.map(g=>`<div class="ml-ho-country"><h3>${esc(g.country)}</h3>${g.list.map(rateRow).join('')}</div>`).join('');
     const shortcutsHTML = shortcuts.map(([type,key,label])=>`<button type="button" data-ml-ho-analysis="${esc(type)}" data-ml-ho-key="${esc(key)}">${esc(label)} ↗</button>`).join('');
-    panel.innerHTML = `<div class="ml-ho-head"><h2>한·미·일 공식 금리 한눈에</h2><span class="ml-ho-sub">각 지표의 최신 공식 관측일 기준 · 동일 시각 아님</span></div><div class="ml-ho-countries">${countryHTML}</div><div class="ml-ho-links"><span class="ml-ho-links-label">전용 분석</span>${shortcutsHTML}</div><p class="ml-ho-foot">공식 연동이 확인된 금리만 표시합니다. 수익률곡선과 장단기 금리차는 비교차트가 아닌 전용 분석 화면으로 이동합니다.</p>`;
+    panel.innerHTML = `<div class="ml-ho-head"><h2>한·미·일·호주 공식 금리 한눈에</h2><span class="ml-ho-sub">각 지표의 최신 공식 관측일 기준 · 동일 시각 아님</span></div><div class="ml-ho-countries">${countryHTML}</div><div class="ml-ho-links"><span class="ml-ho-links-label">전용 분석</span>${shortcutsHTML}</div><p class="ml-ho-foot">공식 연동이 확인된 금리만 표시합니다. 수익률곡선과 장단기 금리차는 비교차트가 아닌 전용 분석 화면으로 이동합니다.</p>`;
   }
 
   function showAnalysis(type,key) {

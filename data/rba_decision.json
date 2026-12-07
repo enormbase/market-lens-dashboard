@@ -1,0 +1,16 @@
+{
+  "series": "RBA_DECISION",
+  "country": "AU",
+  "source": "Reserve Bank of Australia (Cash Rate Target table and official meeting statement)",
+  "source_url": "https://www.rba.gov.au/statistics/cash-rate/",
+  "latest_meeting": {
+    "date": "2026-11-03",
+    "effective_date": "2026-11-04",
+    "action": "hike",
+    "before": 4.60,
+    "after": 4.85,
+    "change_bp": 25,
+    "statement_url": "https://www.rba.gov.au/media-releases/2026/mr-26-30.html"
+  },
+  "next_scheduled_decision_date": "2026-12-08"
+}
