@@ -104,7 +104,7 @@
        Math.abs(metric.value-meeting.after)>.001||meeting.effective_date>metric.asOf||
        !/^https:\/\/www\.rba\.gov\.au\/media-releases\/\d{4}\/mr-\d{2}-\d{2}\.html$/.test(meeting.statement_url))return null;
     const days=(dayMs(sydneyDay())-dayMs(meeting.date))/86400000;
-    if(days<0||days>45)return null;
+    if(days<0||days>120)return null;
     // On the next scheduled meeting day, hide the previous result until the
     // new official media release has actually been verified.
     if(record.next_scheduled_decision_date && sydneyDay()>=record.next_scheduled_decision_date)return null;

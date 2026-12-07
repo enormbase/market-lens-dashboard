@@ -433,8 +433,12 @@ def check_rba_decision(data, out, data_dir):
         return
     meeting_day = check_date(m.get('date'), 'latest_meeting.date', out)
     effective_day = check_date(m.get('effective_date'), 'latest_meeting.effective_date', out)
-    if meeting_day and effective_day and effective_day < meeting_day:
-        out['errors'].append('RBA 금리 적용일이 회의일보다 빠름')
+    if meeting_day and effective_day:
+        if m.get('action') == 'hold':
+            if effective_day > meeting_day:
+                out['errors'].append('RBA 동결 회의에서 기존 금리 적용일이 회의일보다 늦음')
+        elif effective_day < meeting_day:
+            out['errors'].append('RBA 금리 변경 적용일이 회의일보다 빠름')
     before = check_rate(m.get('before'), 'latest_meeting.before', out)
     after = check_rate(m.get('after'), 'latest_meeting.after', out)
     bp = check_rate(m.get('change_bp'), 'latest_meeting.change_bp', out)

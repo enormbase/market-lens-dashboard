@@ -4,8 +4,9 @@
 
 Policy target changes and monetary policy board MEETINGS are different datasets.
 Never derive meeting 'hold' from unchanged daily cash-rate values.
-Official RBA target table links to the official meeting statement; both must
-agree. When the source cannot be fetched (403, etc.), retain verified JSON.
+Official monetary-policy decision INDEX lists every meeting, including holds.
+A cash-rate change log does not establish the latest meeting result.
+When official sources cannot be checked, retain verified JSON.
 
 Usage: python3 update_rba_decision.py
        python3 update_rba_decision.py --check          # offline JSON check
@@ -25,7 +26,7 @@ from urllib.parse import urljoin, urlparse
 from urllib.request import Request, urlopen
 from zoneinfo import ZoneInfo
 
-BASE='https://www.rba.gov.au/statistics/cash-rate/'
+BASE='https://www.rba.gov.au/monetary-policy/int-rate-decisions/'
 OUT=Path(__file__).resolve().parent/'data/rba_decision.json'
 POLICY=Path(__file__).resolve().parent/'data/rba_policy.json'
 DATE_RE=re.compile(r'^\s*(\d{1,2})\s+([A-Za-z]{3,9})\s+(\d{4})\s*$')
@@ -111,14 +112,37 @@ def parse_release(page, expected_url):
 
 
 def download(url):
-    req=Request(url,headers={'User-Agent':'Mozilla/5.0 (compatible; MarketLens/4.24.2; public indicators)','Accept':'text/html,application/xhtml+xml'})
+    # ML-RBA-DEFAULT-CURL-FIRST V4.24.2.4a
+    # The RBA may reject custom MarketLens User-Agent headers. Use the default
+    # curl request first, matching the manually verified HTTP-200 probe.
+    u = urlparse(url)
+    if u.scheme != 'https' or u.hostname != 'www.rba.gov.au':
+        raise RuntimeError('Refusing non-official RBA download URL')
+    cmd = ['curl', '-fLsS', '--connect-timeout', '12', '--max-time', '45',
+           '--retry', '1', url]
+    reasons = []
     try:
-        with urlopen(req,timeout=25) as res:return res.read().decode('utf-8','replace')
-    except (HTTPError,URLError,TimeoutError,OSError):
-        cmd=['curl','-fLsS','--connect-timeout','12','--max-time','45','--retry','1','-A','Mozilla/5.0 (compatible; MarketLens/4.24.2)',url]
-        try:return subprocess.run(cmd,check=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=100).stdout.decode('utf-8','replace')
-        except (subprocess.CalledProcessError,subprocess.TimeoutExpired) as exc:
-            raise RuntimeError('RBA official release download failed (urllib and curl); last verified decision retained') from exc
+        p = subprocess.run(cmd, check=True, stdout=subprocess.PIPE,
+                           stderr=subprocess.PIPE, timeout=100)
+        text = p.stdout.decode('utf-8', 'replace')
+        if len(text) > 500 and '<html' in text[:2500].lower() and 'rba' in text.lower():
+            return text
+        reasons.append('curl returned unexpected/empty HTML')
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError) as exc:
+        reasons.append('curl: ' + str(exc)[:200])
+    # Secondary attempt using an ordinary browser-identifying request.
+    req = Request(url, headers={'User-Agent': 'Mozilla/5.0',
+                                'Accept': 'text/html,application/xhtml+xml'})
+    try:
+        with urlopen(req, timeout=25) as res:
+            text = res.read().decode('utf-8', 'replace')
+        if len(text) > 500 and '<html' in text[:2500].lower() and 'rba' in text.lower():
+            return text
+        reasons.append('urllib returned unexpected/empty HTML')
+    except (HTTPError, URLError, TimeoutError, OSError) as exc:
+        reasons.append('urllib: ' + str(exc)[:200])
+    raise RuntimeError('RBA official release download failed; old verified decision retained. '
+                       + ' / '.join(reasons))
 
 
 def check_valid(data):
@@ -126,7 +150,10 @@ def check_valid(data):
     m=data.get('latest_meeting') or {}
     if m.get('action') not in ('hike','cut','hold'):raise ValueError('RBA action invalid')
     day=dt.date.fromisoformat(m['date']);eff=dt.date.fromisoformat(m['effective_date'])
-    if not (0<=(eff-day).days<=7):raise ValueError('RBA decision date and effective date inconsistent')
+    if m.get('action')=='hold':
+        if eff>day:raise ValueError('RBA hold cannot have future existing-policy effective date')
+    elif not (0<=(eff-day).days<=7):
+        raise ValueError('RBA policy change date and effective date inconsistent')
     a,b,delta=float(m['before']),float(m['after']),float(m['change_bp'])
     if not (0<=a<=20 and 0<=b<=20 and abs((b-a)*100-delta)<.01):raise ValueError('RBA decision rate delta invalid')
     if (delta>0 and m['action']!='hike') or (delta<0 and m['action']!='cut') or (abs(delta)<1e-8 and m['action']!='hold'):
@@ -144,49 +171,130 @@ def read_policy():
     return j
 
 
+# Exact schedule boundaries, verified against the RBA Monetary Policy Board calendar.
+# Never extrapolate an unverified future meeting date.
+NEXT_CONFIRMED = {'2026-11-03':'2026-12-08', '2026-12-08':'2027-02-09'}
+
+class MeetingLinks(HTMLParser):
+    """Collect named official statement links from the RBA decisions YEAR listing."""
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.link=None;self.links=[]
+    def handle_starttag(self,tag,attrs):
+        if tag=='a':
+            self.link={'url':dict(attrs).get('href',''),'name':[]}
+    def handle_data(self,data):
+        if self.link is not None:self.link['name'].append(data)
+    def handle_endtag(self,tag):
+        if tag=='a' and self.link is not None:
+            self.link['name']=' '.join(''.join(self.link['name']).split())
+            self.links.append(self.link)
+            self.link=None
+
+
+def latest_official_statement(index_html, year):
+    page=MeetingLinks();page.feed(index_html)
+    candidates=[]
+    for link in page.links:
+        d=parse_date(link['name'])
+        if not d or d.year!=year:continue
+        url=urljoin('https://www.rba.gov.au/monetary-policy/int-rate-decisions/'+str(year)+'/',link['url'])
+        u=urlparse(url)
+        if u.scheme!='https' or u.hostname!='www.rba.gov.au' or not STATEMENT_RE.fullmatch(u.path):continue
+        candidates.append((d,url))
+    if not candidates:
+        raise RuntimeError('No dated RBA policy decision releases found in official year index; preserve verified JSON')
+    date,url=max(candidates)
+    now=dt.datetime.now(ZoneInfo('Australia/Sydney')).date()
+    if date>now:raise RuntimeError('Official index shows future decision; cannot verify it yet')
+    return date.isoformat(),url
+
+
+def extract_board_action(statement_text):
+    # Read only the first policy-decision sentence, not alternative votes or forecasts.
+    # Support explicit hold, increase and decrease; never infer a hold from unchanged rates.
+    text=' '.join(statement_text.split())
+    start=re.search(r'\b(?:the\s+)?Board\s+decided\s+to\b', text, re.I)
+    if not start:raise RuntimeError('Statement does not explicitly say Board decided to ...')
+    segment=text[start.start():start.start()+320]
+    change=re.search(r'\b(?:Board\s+decided\s+to)\s+(increase|raise|lift|reduce|lower|decrease)\s+the\s+cash\s+rate\s+target\s+by\s+(\d+(?:\.\d+)?)\s+basis\s+points?\s+to\s+(\d+(?:\.\d+)?)\s+per\s+cent\b',segment,re.I)
+    if change:
+        direction=1 if change.group(1).lower() in ('increase','raise','lift') else -1
+        return ('hike' if direction>0 else 'cut'),round(direction*float(change.group(2)),4),float(change.group(3))
+    hold=re.search(r'\b(?:Board\s+decided\s+to)\s+(?:leave|keep|maintain)\s+the\s+cash\s+rate\s+target\s+(?:unchanged\s+)?at\s+(\d+(?:\.\d+)?)\s+per\s+cent\b',segment,re.I)
+    if not hold:
+        hold=re.search(r'\b(?:Board\s+decided\s+to)\s+(?:leave|keep)\s+the\s+cash\s+rate\s+target\s+at\s+(\d+(?:\.\d+)?)\s+per\s+cent\s+unchanged\b',segment,re.I)
+    if hold:return 'hold',0.0,float(hold.group(1))
+    raise RuntimeError('Cannot safely parse explicit RBA decision action, value and bp; preserve verified JSON')
+
+
 def main():
     a=argparse.ArgumentParser(description=__doc__)
-    a.add_argument('--check',action='store_true',help='offline check of verified meeting snapshot')
-    a.add_argument('--page',type=Path,help='offline official table HTML fixture')
-    a.add_argument('--release',type=Path,help='offline statement HTML fixture')
+    a.add_argument('--check',action='store_true',help='offline JSON validation, no network or writes')
+    a.add_argument('--page',type=Path,help='offline official decisions YEAR index HTML fixture')
+    a.add_argument('--release',type=Path,help='offline matching official statement HTML fixture')
     args=a.parse_args()
     if bool(args.page)!=bool(args.release):a.error('--page and --release must be used together')
     previous=None
     if OUT.exists():
-        previous=json.loads(OUT.read_text(encoding='utf-8'));check_valid(previous)
+        previous=json.loads(OUT.read_text(encoding='utf-8'))
+        check_valid(previous)
     if args.check:
         if not previous:raise RuntimeError('RBA verified meeting record missing')
         m=check_valid(previous)
-        print('RBA official statement snapshot valid:',m['date'],m['action'],str(m['after'])+'%')
+        print('검증 OK: RBA 저장된 공식 회의 기록',m['date'],m['action'],str(m['after'])+'%')
+        sydney=dt.datetime.now(ZoneInfo('Australia/Sydney')).date().isoformat()
+        if previous.get('next_scheduled_decision_date') and sydney>=previous['next_scheduled_decision_date']:
+            print('[안내] 다음 회의 예정일 도래: 새 공식 발표 확인 전까지 화면의 최신 결과는 재확인 중')
         return
     policy=read_policy()
-    table=parse_table(args.page.read_text(encoding='utf-8') if args.page else download(BASE))
-    url=table['statement_url']
-    date,text=parse_release(args.release.read_text(encoding='utf-8') if args.release else download(url),url)
-    eff=table['effective_date']
-    if not 0<=(dt.date.fromisoformat(eff)-dt.date.fromisoformat(date)).days<=7:
-        raise RuntimeError('RBA target effective date and release date do not agree')
-    level=round(table['after'],4)
-    if abs(level-float(policy['points'][-1]['value']))>.00001:
-        raise RuntimeError('RBA meeting target differs from official current target JSON; retain previous verified meeting')
-    if dt.date.fromisoformat(eff)>dt.datetime.now(ZoneInfo('Australia/Sydney')).date():
-        raise RuntimeError('Official RBA effective date is in future; wait for policy series refresh')
-    bp=round(table['change_pct']*100,2)
-    after=level;before=round(after-bp/100,4)
-    action='hike' if bp>0 else 'cut' if bp<0 else 'hold'
-    latest={'date':date,'effective_date':eff,'action':action,'before':before,'after':after,'change_bp':bp,'statement_url':url}
-    data={'series':'RBA_DECISION','country':'AU','source':'Reserve Bank of Australia (Cash Rate Target table and official meeting statement)',
-          'source_url':BASE,'latest_meeting':latest,
-          'next_scheduled_decision_date':(previous.get('next_scheduled_decision_date') if previous and previous['latest_meeting']['date']==date else None)}
+    year=dt.datetime.now(ZoneInfo('Australia/Sydney')).year
+    index_url=BASE+str(year)+'/'
+    page=args.page.read_text(encoding='utf-8') if args.page else download(index_url)
+    date,url=latest_official_statement(page,year)
+    rel=args.release.read_text(encoding='utf-8') if args.release else download(url)
+    published,statement_text=parse_release(rel,url)
+    if published!=date:raise RuntimeError('Official decision index and statement dates do not match')
+    action,bp,after=extract_board_action(statement_text)
+    if not (0<=after<=20 and abs(bp)<=200):raise RuntimeError('RBA release rate/bp outside safe range')
+    # The verified policy effective date is the last actual rate change date.
+    # For HOLD, retain this earlier date instead of creating a fictitious change.
+    points=policy['points'];last=points[-1]
+    if abs(after-float(last['value']))>.00001:
+        raise RuntimeError('RBA release rate differs from the official policy JSON. Run policy collector first; preserve previous meeting')
+    eff=last['date']
+    before=round(after-bp/100,4)
+    if action!='hold':
+        diff=(dt.date.fromisoformat(eff)-dt.date.fromisoformat(date)).days
+        if not (0<=diff<=7):raise RuntimeError('Latest policy change date inconsistent with decision date')
+    else:
+        if dt.date.fromisoformat(eff)>dt.date.fromisoformat(date):raise RuntimeError('Hold effective date cannot be later than decision')
+        before=after
+    latest={'date':date,'effective_date':eff,'action':action,
+            'before':before,'after':after,'change_bp':bp,'statement_url':url}
+    data={'series':'RBA_DECISION','country':'AU',
+          'source':'Reserve Bank of Australia (official Monetary Policy Decisions listing and Board statement)',
+          'source_url':index_url,'latest_meeting':latest,
+          'next_scheduled_decision_date':NEXT_CONFIRMED.get(date)}
     check_valid(data)
-    if previous and date<previous['latest_meeting']['date']:raise RuntimeError('Official source appeared older than existing verified meeting; retain previous')
+    if previous and date<previous['latest_meeting']['date']:
+        raise RuntimeError('Source older than prior verified release; old JSON preserved')
+    if previous and date==previous['latest_meeting']['date']:
+        m=previous['latest_meeting']
+        if any(m[k]!=latest[k] for k in ('action','before','after','change_bp')):
+            raise RuntimeError('Same-date official policy outcome disagrees with saved data; manual review required')
+        print('새 공식 회의 발표 없음: 기존 검증 발표 유지',date,action)
+        return
     if previous==data:
-        print('No change: keeping verified RBA decision JSON');return
+        print('변경 없음: 이미 검증된 RBA 회의 결과 유지',date,action)
+        return
     OUT.parent.mkdir(parents=True,exist_ok=True)
     temp=OUT.with_name(OUT.name+'.tmp')
     temp.write_text(json.dumps(data,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
     temp.replace(OUT)
-    print('RBA verified meeting:',date,action,f'{after:.2f}% ({bp:+g}bp)','source:',url)
+    print('RBA 공식 회의 검증:',date,action,f'{after:.2f}% ({bp:+g}bp)')
+    print('정책금리 마지막 적용일:',eff,'(동결인 경우 회의일과 다를 수 있음)')
+    print('출처:',url)
 
 
 if __name__=='__main__':main()
