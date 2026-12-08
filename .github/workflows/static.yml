@@ -196,6 +196,14 @@ jobs:
       - name: Warn if China LPR collector fails
         if: ${{ steps.lpr_cn_rate.outcome == 'failure' }}
         run: echo '::warning title=China LPR refresh failed::Preserve prior verified LPR JSON; do not use synthetic fallback.'
+      # ML_V427_CGB10_CHINABOND_LIVE: daily CCDC fixed-maturity yield-curve observation.
+      - name: Refresh ChinaBond official Chinese government 10Y curve point
+        id: cgb10_chinabond
+        continue-on-error: true
+        run: python3 update_cgb10_chinabond_v427.py --apply
+      - name: Warn if ChinaBond 10Y collection fails
+        if: ${{ steps.cgb10_chinabond.outcome == 'failure' }}
+        run: echo '::warning title=ChinaBond 10Y refresh failed::Preserve last verified China government 10Y history; never fabricate prices.'
       - name: Fetch official FOMC statement and meeting result (Fed cross-check)
         # A new FOMC decision can precede the new effective-date FRED observation;
         # keep the previous verified snapshot, and allow Treasury/Fed deployment.
@@ -296,6 +304,7 @@ jobs:
           if [ -f data/bund10.json ]; then git add data/bund10.json; fi
           if [ -f data/pboc_overnight.json ]; then git add data/pboc_overnight.json; fi
           if [ -f data/lpr_cn.json ]; then git add data/lpr_cn.json; fi
+          if [ -f data/cgb10_chinabond.json ]; then git add data/cgb10_chinabond.json; fi
           if [ -f data/rba_decision.json ]; then git add data/rba_decision.json; fi
           for curve in data/curve_us.json data/curve_jp.json data/curve_kr.json; do
             if [ -f "$curve" ]; then git add "$curve"; fi
@@ -328,6 +337,7 @@ jobs:
           if [ -f data/bund10.json ]; then cp data/bund10.json _site/data/; fi
           if [ -f data/pboc_overnight.json ]; then cp data/pboc_overnight.json _site/data/; fi
           cp data/lpr_cn.json _site/data/ && test -s _site/data/lpr_cn.json && python3 -m json.tool _site/data/lpr_cn.json > /dev/null
+          cp data/cgb10_chinabond.json _site/data/ && test -s _site/data/cgb10_chinabond.json && python3 -m json.tool _site/data/cgb10_chinabond.json > /dev/null
           if [ -f data/rba_decision.json ]; then cp data/rba_decision.json _site/data/; fi
           mkdir -p _site/assets
           cp assets/yield_analysis.css assets/yield_analysis.js assets/kr_treasury_live.js assets/bok_policy_live.js assets/cd91_live.js assets/call_kr_live.js assets/effr_live.js _site/assets/ && test -s _site/assets/kr_treasury_live.js && test -s _site/assets/bok_policy_live.js && grep -q 'assets/kr_treasury_live.js' _site/index.html && grep -q 'assets/bok_policy_live.js' _site/index.html && test -s _site/assets/cd91_live.js && grep -q 'assets/cd91_live.js' _site/index.html && test -s _site/assets/call_kr_live.js && grep -q 'assets/call_kr_live.js' _site/index.html && test -s _site/assets/effr_live.js && grep -q 'assets/effr_live.js' _site/index.html
@@ -349,6 +359,7 @@ jobs:
           cp assets/bund10_live.js _site/assets/ && test -s _site/assets/bund10_live.js && grep -q 'assets/bund10_live.js' _site/index.html
           cp assets/pboc_overnight_live.js _site/assets/ && test -s _site/assets/pboc_overnight_live.js && grep -q 'assets/pboc_overnight_live.js' _site/index.html && test -s _site/data/pboc_overnight.json
           cp assets/lpr_cn_live.js _site/assets/ && test -s _site/assets/lpr_cn_live.js && grep -Fq 'src="assets/lpr_cn_live.js"' _site/index.html && test -s _site/data/lpr_cn.json
+          cp assets/cgb10_chinabond_live.js _site/assets/ && test -s _site/assets/cgb10_chinabond_live.js && grep -Fq 'src="assets/cgb10_chinabond_live.js"' _site/index.html && test -s _site/data/cgb10_chinabond.json
           # ML_V4252_PBOC_POLICY_DETAIL
           cp assets/pboc_policy_detail.js _site/assets/ && test -s _site/assets/pboc_policy_detail.js && grep -q 'assets/pboc_policy_detail.js' _site/index.html
           cp assets/rba_policy_live.js _site/assets/ && test -s _site/assets/rba_policy_live.js && grep -q 'assets/rba_policy_live.js' _site/index.html
