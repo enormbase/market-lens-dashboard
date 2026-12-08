@@ -590,6 +590,73 @@ def check_bund10(data, out, max_age):
     out['notes'].append(f'Bundesbank current 10Y Bund: {len(pts)} official dates / {dates[0]} ~ {dates[-1]} / {pts[-1]["value"]}%')
     check_age(out,dates[-1],max_age)
 
+# ML_V4262_LPR_CN_AUDIT: validate *both* monthly LPR rates, never generic value.
+def check_lpr_cn(data, out, max_age):
+    if not isinstance(data, dict) or data.get("series") != "LPR_CN" or data.get("country") != "CN":
+        out["errors"].append("LPR series/country 식별자 오류")
+        return
+    if data.get("frequency") != "monthly_announcement_only" or data.get("unit") != "percent_per_annum":
+        out["errors"].append("LPR 발표주기/금리 단위 오류")
+    rows = data.get("points")
+    if not isinstance(rows, list) or len(rows) < 2:
+        out["errors"].append("LPR 월별 관측값 points 부족/형식 오류")
+        return
+
+    dates = []
+    seen_dates = set()
+    months = set()
+    for i, row in enumerate(rows):
+        if not isinstance(row, dict):
+            out["errors"].append(f"LPR points[{i}] 객체 형식 오류")
+            continue
+        raw_day = row.get("date")
+        day = parse_day(raw_day)
+        if not isinstance(raw_day, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", raw_day) or day is None or str(day) != raw_day:
+            out["errors"].append(f"LPR points[{i}] 발표일 형식 오류")
+            continue
+        if day > out["today"]:
+            out["errors"].append(f"LPR 미래 발표일: {day}")
+        if day in seen_dates:
+            out["errors"].append(f"LPR 중복 발표일: {day}")
+        seen_dates.add(day)
+        month = (day.year, day.month)
+        if month in months:
+            out["errors"].append(f"LPR 동일 월 발표 중복: {day}")
+        months.add(month)
+        dates.append(day)
+        for key in ("lpr_1y", "lpr_5y_plus"):
+            raw = row.get(key)
+            rate = finite(raw)
+            if not isinstance(raw, (int, float)) or isinstance(raw, bool) or rate is None or not 0 < rate < 15:
+                out["errors"].append(f"LPR {day} {key}: 금리 누락/비정상 값")
+
+    if not dates:
+        out["errors"].append("LPR 유효 발표일 없음")
+        return
+    if dates != sorted(dates):
+        out["errors"].append("LPR 발표일이 오름차순이 아님")
+    month_ids = {d.year * 12 + d.month for d in dates}
+    missing_months = max(month_ids) - min(month_ids) + 1 - len(month_ids)
+    if missing_months > 0:
+        out["errors"].append(f"LPR 월별 발표 기록 누락: {missing_months}개월")
+
+    first, last = min(dates), max(dates)
+    first_meta = check_date(data.get("start_date"), "LPR start_date", out)
+    last_meta = check_date(data.get("as_of"), "LPR as_of", out)
+    if first_meta and first_meta != first:
+        out["errors"].append(f"LPR start_date {first_meta} != 최초 발표 {first}")
+    if last_meta and last_meta != last:
+        out["errors"].append(f"LPR as_of {last_meta} != 최신 발표 {last}")
+    # Monthly data is not daily data; warn only when a new monthly release is overdue.
+    if (out["today"] - last).days > 50:
+        out["warnings"].append(f"LPR 최신 발표일 {last}: 월별 갱신 지연 확인")
+    if not out["errors"]:
+        latest_row = rows[dates.index(last)]
+        out["notes"].append(
+            f"LPR 1년·5년 이상 각각 {len(rows)}개 월별 발표값 검증 / "
+            f"{first} ~ {last} / {latest_row['lpr_1y']:.2f}% · {latest_row['lpr_5y_plus']:.2f}%"
+        )
+
 def check_file(path, today, max_age):
     out = record(path.name, today)
     try:
@@ -614,6 +681,8 @@ def check_file(path, today, max_age):
         check_estr(data, out, max_age)
     elif name == 'bund10.json':
         check_bund10(data, out, max_age)
+    elif name == 'lpr_cn.json':
+        check_lpr_cn(data, out, max_age)
     else:
         check_standard(data, out, max_age)
     return out
