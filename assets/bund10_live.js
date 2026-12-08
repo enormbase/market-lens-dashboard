@@ -26,7 +26,7 @@
       const d=BY_ID.BUND10;
       // No extra metric registered: D and BY_ID remain the single registry.
       d.region='EA';d.name='독일 국채 10년';
-      d.about='독일 연방은행(Bundesbank)의 현재 10년 만기 독일 연방채(Bund) 일별 수익률입니다. 기준채권 교체 시 수익률 변화에 주의하세요. 잔존만기 정확히 10년으로 계산한 모형수익률과 구분됩니다.';
+      d.about='독일 연방은행(Bundesbank)이 발표하는 당시 가장 최근 발행된 10년 만기 독일 연방채(Bund)의 일별 수익률입니다. 기준채권이 교체되면 잔존만기·유동성 등 채권 특성의 차이로 수익률이 달라질 수 있습니다. 잔존만기가 정확히 10년인 고정만기 추정금리와는 구분됩니다.';
       d.series=doc.points;d.value=doc.points.at(-1).value;
       d.unit='%';d.kind='rate';d.digits=2;d.freq='일';d.real=true;d.govBond=true;
       d.asOf=last;d.compareRequiresOfficial=true;
