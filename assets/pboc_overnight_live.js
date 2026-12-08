@@ -32,7 +32,7 @@ async function loadPBOCOvernight(){
     d.unit='%';d.digits=2;d.kind='rate';d.freq='일';d.real=true;
     d.asOf=last;d.compareRequiresOfficial=true;
     d.pbocOfficialAnnouncementUrl=doc.latest_source_url;
-    d.about='중국 인민은행(PBOC)의 익일물 역레포 정책금리입니다. 2026년 11월 2일부터 공식 공고에 기록된 실제 영업일별 금리만 표시합니다. 과거 7일물 역레포 금리와는 다른 시계열이며, 금리 자체의 상대 변동률(%)은 채권 투자수익률이 아닙니다.';
+    d.about="중국 인민은행(PBOC)이 금융기관에 하루 동안 자금을 공급하는 익일물 역레포 거래에 적용하는 금리입니다. 2026년 11월 2일부터 중국의 핵심 정책금리(사실상 기준금리) 역할을 하며, 단기 시장금리와 대출금리의 방향에 영향을 줍니다. 매 영업일 공고하지만 금리가 매일 바뀌는 것은 아닙니다.";
     updateOfficialCoverageBanner();renderHome();renderSectors();renderCompare();
     window.MarketLensHomeOfficial?.refresh?.();
     if(document.getElementById('detail-cover')?.classList.contains('open')&&detailId==='PBOC_ON')openDetail('PBOC_ON');

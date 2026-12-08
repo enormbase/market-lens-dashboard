@@ -118,8 +118,8 @@ async function loadChinaLpr(){
       d.asOf=previous;d.compareRequiresOfficial=true;
       d.lprCfetsVerifiedDates=verified;
       d.about=id==='LPR1'
-        ? '중국 대출우대금리(LPR) 1년 만기 기준입니다. 중국외환거래센터(CFETS)가 발표한 금리를 중국은행 공식 게시 이력에서 수집합니다. 기업·가계 대출금리의 참고지표이며 PBOC 익일물 역레포 정책금리와는 다릅니다.'
-        : '중국 대출우대금리(LPR) 5년 이상 기준입니다. 중국외환거래센터(CFETS) 발표값을 중국은행 공식 게시 이력에서 수집합니다. 장기 대출 및 주택담보대출금리의 참고지표이며 PBOC 익일물 역레포 정책금리와 구분합니다.';
+        ? "중국 LPR(대출우대금리)은 주요 은행 20곳이 제시한 금리를 종합해 매월 발표하는 대출금리 산정 기준입니다. 1년물은 주로 기업대출 등 일반 대출의 금리 산정에 활용됩니다. 인민은행이 직접 정하는 정책금리나 국채의 시장수익률과는 다릅니다."
+        : "중국 LPR(대출우대금리)은 주요 은행 20곳이 제시한 금리를 종합해 매월 발표하는 대출금리 산정 기준입니다. 5년 이상은 주택담보대출 등 장기대출의 금리 산정에 활용됩니다. 인민은행이 직접 정하는 정책금리나 국채의 시장수익률과는 다릅니다.";
     }
     updateOfficialCoverageBanner();renderHome();renderSectors();renderCompare();
     window.MarketLensHomeOfficial?.refresh?.();
