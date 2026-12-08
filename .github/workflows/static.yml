@@ -338,6 +338,8 @@ jobs:
           cp assets/estr_live.js _site/assets/ && test -s _site/assets/estr_live.js && grep -q 'assets/estr_live.js' _site/index.html
           cp assets/bund10_live.js _site/assets/ && test -s _site/assets/bund10_live.js && grep -q 'assets/bund10_live.js' _site/index.html
           cp assets/pboc_overnight_live.js _site/assets/ && test -s _site/assets/pboc_overnight_live.js && grep -q 'assets/pboc_overnight_live.js' _site/index.html && test -s _site/data/pboc_overnight.json
+          # ML_V4252_PBOC_POLICY_DETAIL
+          cp assets/pboc_policy_detail.js _site/assets/ && test -s _site/assets/pboc_policy_detail.js && grep -q 'assets/pboc_policy_detail.js' _site/index.html
           cp assets/rba_policy_live.js _site/assets/ && test -s _site/assets/rba_policy_live.js && grep -q 'assets/rba_policy_live.js' _site/index.html
 
           # ML_V42453_COUNTRY_CATALOG_PAGES: required country catalog asset

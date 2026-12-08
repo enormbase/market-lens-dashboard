@@ -260,6 +260,7 @@ function listChangeMode(d){
   return 'pct';
 }
 function conciseChange(d){
+  if(d.id==='PBOC_ON'&&typeof window.pbocListStatus==='function')return window.pbocListStatus(d);
   if(d.id==='ECB')return typeof ecbListStatus==='function'?ecbListStatus(d):{c:'price-flat',text:'회의 확인 중'};
   if(d.id==='RBA'&&typeof rbaListStatus==='function')return rbaListStatus(d);
   if(d.id==='BOJ' && typeof bojListStatus==='function')return bojListStatus(d);
@@ -309,6 +310,7 @@ function officialStatementLink(raw){
 function actionName(action){return action==='hold'?'금리 동결':action==='hike'?'금리 인상':action==='cut'?'금리 인하':'확인 중';}
 function shortNumRange(lo,hi){return number(lo,2)+'~'+number(hi,2)+'%';}
 function sparkSVG(d,idSuffix=''){
+  if(d.id==='PBOC_ON'&&d.real&&typeof window.pbocSparkSVG==='function')return window.pbocSparkSVG(d.series);
   if(d.id==='ECB')return d.real&&typeof ecbSparkSVG==='function'?ecbSparkSVG(d.series):'<span style="font-size:10px;color:#94a3b8">ECB 연동 대기</span>';if(d.id==='RBA')return d.real&&typeof rbaSparkSVG==='function'?rbaSparkSVG(d.series):'<span style="font-size:10px;color:#94a3b8">RBA 연동 대기</span>';
   if(d.id==='BOJ' && d.real && typeof bojSparkSVG==='function')return bojSparkSVG(d.series);
 if(d.id==='BOK'){
@@ -682,7 +684,8 @@ function mlGovBondDetail(d,dif){
 }
 function openDetail(id){
   const d=BY_ID[id];if(!d)return;detailId=id;
-  if(id==='ECB'&&typeof openEcbPolicyDetail==='function')return openEcbPolicyDetail(d);
+  if(id==='PBOC_ON'&&typeof openPbocPolicyDetail==='function')return openPbocPolicyDetail(d);
+   if(id==='ECB'&&typeof openEcbPolicyDetail==='function')return openEcbPolicyDetail(d);
   if(id==='RBA'&&typeof openRbaPolicyDetail==='function')return openRbaPolicyDetail(d);
   if(id==='BOJ'&&typeof openBojPolicyDetail==='function')return openBojPolicyDetail(d);
 if(id==='BOK'){if(typeof openBokPolicyDetail==='function')return openBokPolicyDetail(d);}
@@ -897,6 +900,8 @@ loadOfficialFomcDecision();
 <script src="assets/bund10_live.js"></script>
 <!-- ML_V425_PBOC: official overnight reverse-repo rate -->
 <script src="assets/pboc_overnight_live.js"></script>
+<!-- ML_V4252_PBOC_POLICY_DETAIL -->
+<script src="assets/pboc_policy_detail.js"></script>
 <!-- Market Lens V4.18.4 smart raw axes -->
 <script src="assets/compare_smart_axes.js"></script>
 <!-- Market Lens V4.18.5 - compare readability -->
