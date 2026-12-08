@@ -135,7 +135,7 @@ add('PBOC_ON','중국 인민은행 익일물 역레포','금리·채권·신용�
 add('PBOC','중국 인민은행 역레포 7일','금리·채권·신용시장','CN',1.45,'%',2,'rate','중국 단기 금융시장에 영향을 주는 정책금리입니다.','수시');
 add('LPR1','중국 LPR 1년','금리·채권·신용시장','CN',Number.NaN,'%',2,'rate','중국 대출우대금리(LPR) 1년의 공식 월별 발표값을 연결합니다. 인민은행 정책금리와는 구분합니다.','월');
 add('LPR5','중국 LPR 5년 이상','금리·채권·신용시장','CN',Number.NaN,'%',2,'rate','중국 대출우대금리(LPR) 5년 이상 공식 월별 발표값입니다. 주택담보대출 등 장기 대출금리의 참고지표입니다.','월');
-add('CGB10','중국 국채 10년','금리·채권·신용시장','CN',Number.NaN,'%',4,'rate','중국 CCDC·ChinaBond가 산출하는 국채 수익률곡선의 10년 만기 수익률입니다. 특정 종목의 기준채권 수익률과 구분합니다.','일');
+add('CGB10','중국 국채 10년','금리·채권·신용시장','CN',Number.NaN,'%',2,'rate','중국 CCDC·ChinaBond가 산출하는 국채 수익률곡선의 10년 만기 수익률입니다. 특정 종목의 기준채권 수익률과 구분합니다.','일');
 add('RBA','호주 RBA 기준금리','금리·채권·신용시장','AU',Number.NaN,'%',2,'rate','호주중앙은행(RBA)의 Cash Rate Target 정책금리입니다. 은행 간 실제 거래금리(AONIA)와는 다릅니다.','수시');
 add('BOJ','일본은행 정책금리','금리·채권·신용시장','JP',0.75,'%',2,'rate','일본은행의 단기 정책금리입니다.','수시');
 add('JGB10','일본 국채 10년','금리·채권·신용시장','JP',1.76,'%',2,'rate','일본 채권시장의 대표적인 장기금리입니다.','주');
@@ -257,7 +257,7 @@ function lastDiff(d){const s=seriesFor(d),p=s[s.length-2].value;return {delta:d.
 // V4.1: concise change labels for home and indicator lists.
 // Different indicator families have different meaningful units.
 // The detailed view keeps the underlying absolute + relative change values.
-const LIST_CHANGE_OVERRIDES={EFFR:'pct',TONA:'pct',ESTR:'pct',CD91:'pct',CALL_KR:'pct',UST3M:'pct',UST2:'pct',UST5:'pct',UST10:'pct',UST30:'pct',KTB2:'pct',KTB3:'pct',KTB5:'pct',KTB10:'pct',KTB30:'pct',JGB2:'pct',JGB5:'pct',JGB10:'pct',JGB30:'pct',DXY:'pct'};
+const LIST_CHANGE_OVERRIDES={EFFR:'pct',TONA:'pct',ESTR:'pct',CD91:'pct',CALL_KR:'pct',UST3M:'pct',UST2:'pct',UST5:'pct',UST10:'pct',UST30:'pct',KTB2:'pct',KTB3:'pct',KTB5:'pct',KTB10:'pct',KTB30:'pct',JGB2:'pct',JGB5:'pct',JGB10:'pct',JGB30:'pct',CGB10:'pct',DXY:'pct'};
 function listChangeMode(d){
   if(LIST_CHANGE_OVERRIDES[d.id])return LIST_CHANGE_OVERRIDES[d.id];
   if(d.cat==='금리·채권·신용시장'&&d.unit==='%')return 'bp';

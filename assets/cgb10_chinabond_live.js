@@ -52,7 +52,7 @@
       const d=BY_ID[ID];
       d.series=doc.points;
       d.value=doc.points.at(-1).value;
-      d.unit='%';d.digits=4;d.kind='rate';d.freq='일';
+      d.unit='%';d.digits=2;d.kind='rate';d.freq='일';
       d.real=true;d.govBond=true;d.compareRequiresOfficial=true;
       d.asOf=last;
       d.about='중국중앙국채등기결산회사(CCDC·ChinaBond)가 발표하는 중국 국채 수익률곡선에서 잔존만기 10년에 해당하는 수익률입니다. 여러 국채의 시장 정보를 이용해 산출한 만기별 평가금리로, 특정 국채 한 종목의 거래수익률이나 중앙은행 정책금리가 아닙니다.';
