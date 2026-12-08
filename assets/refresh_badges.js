@@ -3,7 +3,7 @@
 (function(){
   'use strict';
   const FILES={
-    BOK:'bok_rate.json',FED:'fed_target.json',RBA:'rba_policy.json',ECB:'ecb_dfr.json',ESTR:'estr.json',BOJ:'boj_policy.json',
+    BOK:'bok_rate.json',FED:'fed_target.json',RBA:'rba_policy.json',ECB:'ecb_dfr.json',ESTR:'estr.json',BUND10:'bund10.json',BOJ:'boj_policy.json',
     SPREAD_US:'curve_us.json', CURVE_US:'curve_us.json', CURVE_KR:'curve_kr.json', CURVE_JP:'curve_jp.json',
     SOFR:'sofr.json',EFFR:'effr.json',TONA:'tona.json',CD91:'cd91.json',CALL_KR:'call_kr.json',
     UST3M:'us3m.json',UST2:'us2y.json',UST5:'us5y.json',UST10:'us10y.json',UST30:'us30y.json',

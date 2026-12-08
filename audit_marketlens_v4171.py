@@ -19,7 +19,7 @@ from pathlib import Path
 KST = timezone(timedelta(hours=9))
 DATE_KEYS = ("date", "observation_date", "observationDate", "time", "timestamp", "TIME", "DATE")
 VALUE_KEYS = ("value", "rate", "y", "VALUE", "value_percent", "yield")
-DAILY_PREFIXES = ('estr', "cd91", "call_kr", "effr", "sofr", "tona", "us3m", "us2y", "us5y", "us10y", "us30y")
+DAILY_PREFIXES = ('bund10', 'estr', "cd91", "call_kr", "effr", "sofr", "tona", "us3m", "us2y", "us5y", "us10y", "us30y")
 CURVE_NAMES = {"curve_kr.json", "curve_us.json", "curve_jp.json"}
 DECISION_NAMES = {"bok_decision.json", "fomc_decision.json"}
 
@@ -562,6 +562,34 @@ def check_estr(data, out, max_age):
     out['notes'].append(f'ECB €STR official underlying trade dates: {len(rows)} days / {dates[0]} ~ {dates[-1]} / {rows[-1]["value"]}%')
     check_age(out,dates[-1],max_age)
 
+def check_bund10(data, out, max_age):
+    # Bundesbank daily current 10Y Bund. Not the euro area's joint debt.
+    if not isinstance(data, dict) or any(data.get(k)!=v for k,v in {
+        'series':'BUND10','country':'DE',
+        'series_key':'BBSSY.D.REN.EUR.A630.000000WT1010.A',
+        'frequency':'daily_businessweek','unit':'percent_per_annum'
+    }.items()):
+        out['errors'].append('Bundesbank official series identity/unit invalid'); return
+    pts=data.get('points')
+    if not isinstance(pts,list) or len(pts)<1200:
+        out['errors'].append('Bundesbank official history missing/short'); return
+    dates=[]; seen=set()
+    for p in pts:
+        if not isinstance(p,dict):
+            out['errors'].append('Bundesbank record type invalid'); return
+        raw=p.get('date'); day=parse_day(raw); rate=finite(p.get('value'))
+        if not isinstance(raw,str) or len(raw)!=10 or day is None or str(day)!=raw or rate is None or not -15<=rate<=25:
+            out['errors'].append('Bundesbank date or rate invalid'); return
+        if day in seen:
+            out['errors'].append('Bundesbank duplicate date'); return
+        seen.add(day);dates.append(day)
+    if dates!=sorted(dates) or str(dates[0])>'2018-01-01' or data.get('as_of')!=str(dates[-1]):
+        out['errors'].append('Bundesbank chronology or coverage mismatch')
+    if dates[-1]>out['today']:
+        out['errors'].append('Bundesbank future observation')
+    out['notes'].append(f'Bundesbank current 10Y Bund: {len(pts)} official dates / {dates[0]} ~ {dates[-1]} / {pts[-1]["value"]}%')
+    check_age(out,dates[-1],max_age)
+
 def check_file(path, today, max_age):
     out = record(path.name, today)
     try:
@@ -584,6 +612,8 @@ def check_file(path, today, max_age):
         check_ecb_dfr(data, out)
     elif name == 'estr.json':
         check_estr(data, out, max_age)
+    elif name == 'bund10.json':
+        check_bund10(data, out, max_age)
     else:
         check_standard(data, out, max_age)
     return out

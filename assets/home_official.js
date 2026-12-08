@@ -54,7 +54,7 @@
     { country:'🇺🇸 미국', list:[['FED','Fed 목표범위'],['EFFR','EFFR'],['SOFR','SOFR'],['UST10','국채 10년']] },
     { country:'🇯🇵 일본', list:[['BOJ','BOJ 정책금리'],['TONA','TONA'],['JGB10','국채 10년']] },
     { country:'🇦🇺 호주', list:[['RBA','RBA 기준금리']] },
-    { country:'🇪🇺 유로존', list:[['ECB','ECB 예금금리'],['ESTR','€STR(무담보 익일물)']] }
+    { country:'🇪🇺 유로존', list:[['ECB','ECB 예금금리'],['ESTR','€STR(무담보 익일물)'],['BUND10','독일 국채 10년']] }
   ];
   const shortcuts = [
     ['curve','KR','한국 수익률곡선'],

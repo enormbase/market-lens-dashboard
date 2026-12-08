@@ -13,8 +13,7 @@
   }
   const geoFixes=[
     ['HSI','주식·금융시장','CN','HK'],
-    ['SXXP','주식·금융시장','EA','EU'],
-    ['BUND10','금리·채권·신용시장','EA','DE']
+    ['SXXP','주식·금융시장','EA','EU']
   ];
   if(!geoFixes.every(([id,cat,old,next])=>{
     const d=BY_ID[id]; return d&&d.cat===cat&&(d.region===old||d.region===next);
