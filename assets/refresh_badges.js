@@ -8,7 +8,8 @@
     SOFR:'sofr.json',EFFR:'effr.json',TONA:'tona.json',CD91:'cd91.json',CALL_KR:'call_kr.json',
     UST3M:'us3m.json',UST2:'us2y.json',UST5:'us5y.json',UST10:'us10y.json',UST30:'us30y.json',
     KTB2:'curve_kr.json',KTB3:'curve_kr.json',KTB5:'curve_kr.json',KTB10:'curve_kr.json',KTB30:'curve_kr.json',
-    JGB2:'curve_jp.json',JGB5:'curve_jp.json',JGB10:'curve_jp.json',JGB30:'curve_jp.json'
+    JGB2:'curve_jp.json',JGB5:'curve_jp.json',JGB10:'curve_jp.json',JGB30:'curve_jp.json',
+    PBOC_ON:'pboc_overnight.json', LPR1:'lpr_cn.json', LPR5:'lpr_cn.json', CGB10:'cgb10_chinabond.json'
   };
   let snapshot=null;
   function sourceFile(d){
@@ -35,8 +36,10 @@
     const stale=ok && (!recent || meetingPending);
     const type=healthy?'good':stale?'warn':info.collector_outcome==='failure'||info.audit_ok===false?'bad':'unknown';
     const date=/^\d{4}-\d{2}-\d{2}$/.test(snapshot.date_kst||'')?snapshot.date_kst:'';
-    const shortDate=date?Number(date.slice(5,7))+'월 '+Number(date.slice(8,10))+'일':'';
-    const label=healthy?shortDate+' 확인 완료':stale?(meetingPending?shortDate+' 금리 확인 · 회의 재확인 중':shortDate+' 마지막 확인'):
+    const shortDate=date?
+      (Number(date.slice(0,4))===new Date().getFullYear()?'':Number(date.slice(0,4))+'년 ')+
+      Number(date.slice(5,7))+'월 '+Number(date.slice(8,10))+'일':'';
+    const label=healthy?'최종 갱신 확인 '+shortDate:stale?(meetingPending?'최종 점검 '+shortDate+' · 회의 재확인 중':'최종 점검 '+shortDate+' · 재확인 필요'):
       info.collector_outcome==='failure'?'자료 수집 실패':info.audit_ok===false?'자료 검증 필요':'확인 대기';
     const title=ok?'자동수집 단계 정상 종료 및 저장된 JSON 품질 검사 통과. 실제 신규 관측치 발표나 원천 서버 직접 수신 여부를 보증하지 않습니다.':'자동수집 단계 실패·지연 또는 저장 JSON 검사 미완료. 이전 값이 유지될 수 있습니다.';
     return `<span class="ml-checked ml-checked-${type}" title="${title}"><i aria-hidden="true"></i>${label}</span>`;

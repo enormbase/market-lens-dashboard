@@ -22,6 +22,8 @@ SOURCE_FOR_FILE = {
     'fed_target.json': 'fed', 'sofr.json': 'sofr', 'effr.json': 'effr',
     'tona.json': 'tona', 'boj_policy.json': 'boj',
     'rba_policy.json': 'rba', 'ecb_dfr.json': 'ecb', 'estr.json': 'estr', 'bund10.json': 'bund', 'rba_decision.json': 'rba_decision',
+    'pboc_overnight.json': 'pboc', 'lpr_cn.json': 'lpr',
+    'cgb10_chinabond.json': 'cgb10',
 }
 
 def main():

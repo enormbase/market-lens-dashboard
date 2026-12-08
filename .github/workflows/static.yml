@@ -391,6 +391,9 @@ jobs:
           ML_SOURCE_ESTR: ${{ steps.estr_rate.outcome }}
           ML_SOURCE_BUND: ${{ steps.bund_rate.outcome }}
           ML_SOURCE_RBA_DECISION: ${{ steps.rba_decision.outcome }}
+          ML_SOURCE_PBOC: ${{ steps.pboc_overnight.outcome }}
+          ML_SOURCE_LPR: ${{ steps.lpr_cn_rate.outcome }}
+          ML_SOURCE_CGB10: ${{ steps.cgb10_chinabond.outcome }}
         run: |
           mkdir -p _site/data _site/assets
           cp assets/refresh_badges.js _site/assets/
