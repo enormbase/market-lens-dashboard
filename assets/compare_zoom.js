@@ -78,7 +78,7 @@
   function eligibleBase(id, index, rows) {
     if (!state.zoom || !state.inRender) return null;
     const b = fullBaseline([id])[0];
-    return b > 0;
+    return Number.isFinite(b) && Math.abs(b) > 1e-9;
   }
   function isShortZoom(rows) {
     return !!(state.zoom && Array.isArray(rows) && rows.length > 1 &&
@@ -169,8 +169,9 @@
     const val = v.toLocaleString('ko-KR', {maximumFractionDigits: 4});
     if (!isPct) return val;
     const base = fullBaseline([state.fullIds[j]])[0];
-    if (!(base > 0)) return val;
-    const pct = (v / base - 1) * 100;
+    const pct = root.mlSignedPct ? root.mlSignedPct(v, base)
+      : (real(base) && Math.abs(base) > 1e-9 ? (v - base) / Math.abs(base) * 100 : null);
+    if (pct === null) return val + ' · % 계산 불가(시작값 0)';
     return val + ' · ' + (pct >= 0 ? '+' : '') + pct.toFixed(2) + '%';
   }
   function renderSelection() {

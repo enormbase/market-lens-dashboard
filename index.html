@@ -178,7 +178,7 @@ const ML_COMPARE_LIVE_ONLY = new Set([
   'BOK','FED','SOFR','CD91','CALL_KR',
   'KTB2','KTB3','KTB5','KTB10','KTB30',
   'UST3M','UST2','UST5','UST10','UST30',
-  'EFFR','TONA','TONAR','BOJ','JGB2','JGB5','JGB10','JGB30'
+  'EFFR','TONA','TONAR','BOJ','ECB','JGB2','JGB5','JGB10','JGB30'
 ]);
 function mlCompareIsSpecialAnalysis(d){
   if(!d)return true;
@@ -232,7 +232,7 @@ function updateOfficialCoverageBanner(){
 
 // Fed: 임시로 확인된 2026-11 목표범위를 표시합니다. 실시간/API 연동 전이며 시계열은 생성하지 않습니다.
 BY_ID.FED.targetRange={lower:3.75,upper:4.00,asOf:'2026-11',connected:false};
-function valueText(d){return d.id==='BOK'&&!d.real?'연동 대기':d.id==='FED'&&d.targetRange?number(d.targetRange.lower,2)+'–'+number(d.targetRange.upper,2)+'%':number(d.value,d.digits);}
+function valueText(d){return d.id==='ECB'&&!d.real?'연동 대기':d.id==='BOK'&&!d.real?'연동 대기':d.id==='FED'&&d.targetRange?number(d.targetRange.lower,2)+'–'+number(d.targetRange.upper,2)+'%':number(d.value,d.digits);}
 
 const colors=['#1766df','#f49b0b','#16a883'];
 const newsDemo=[['속보','통화정책','주요국 중앙은행의 정책금리 방향과 향후 발표 일정 점검'],['시장','주식','미국 대형주와 한국 주식시장의 동조화 흐름 살펴보기'],['지표','물가','다음 소비자물가 발표에서 주목할 핵심 항목들'],['시장','환율','달러 가치와 주요국 환율의 상대적인 움직임'],['시장','원자재','WTI·금·구리 선물가격에서 읽을 수 있는 서로 다른 신호'],['지표','경기','산업생산과 소비심리의 방향이 서로 달라질 때'],['안내','서비스','지표별 원자료와 발표시각 안내 기능 개발 예정']];
@@ -258,6 +258,7 @@ function listChangeMode(d){
   return 'pct';
 }
 function conciseChange(d){
+  if(d.id==='ECB')return typeof ecbListStatus==='function'?ecbListStatus(d):{c:'price-flat',text:'회의 확인 중'};
   if(d.id==='RBA'&&typeof rbaListStatus==='function')return rbaListStatus(d);
   if(d.id==='BOJ' && typeof bojListStatus==='function')return bojListStatus(d);
 if(d.id==='BOK'){
@@ -305,7 +306,8 @@ function officialStatementLink(raw){
 }
 function actionName(action){return action==='hold'?'금리 동결':action==='hike'?'금리 인상':action==='cut'?'금리 인하':'확인 중';}
 function shortNumRange(lo,hi){return number(lo,2)+'~'+number(hi,2)+'%';}
-function sparkSVG(d,idSuffix=''){if(d.id==='RBA')return d.real&&typeof rbaSparkSVG==='function'?rbaSparkSVG(d.series):'<span style="font-size:10px;color:#94a3b8">RBA 연동 대기</span>';
+function sparkSVG(d,idSuffix=''){
+  if(d.id==='ECB')return d.real&&typeof ecbSparkSVG==='function'?ecbSparkSVG(d.series):'<span style="font-size:10px;color:#94a3b8">ECB 연동 대기</span>';if(d.id==='RBA')return d.real&&typeof rbaSparkSVG==='function'?rbaSparkSVG(d.series):'<span style="font-size:10px;color:#94a3b8">RBA 연동 대기</span>';
   if(d.id==='BOJ' && d.real && typeof bojSparkSVG==='function')return bojSparkSVG(d.series);
 if(d.id==='BOK'){
     if(!d.bokPolicy?.connected||!Array.isArray(d.series))return '<span style="font-size:10px;color:#94a3b8">ECOS 연결 중</span>';
@@ -316,11 +318,16 @@ if(d.id==='BOK'){
       return '<span style="display:inline-flex;align-items:center;justify-content:center;width:100%;height:100%;font-size:10px;color:#94a3b8">연동 예정</span>';
     return fedSparkSVG(d.targetRange.points);
   }const a=seriesFor(d).slice(-28).map(x=>x.value);const w=130,h=40,pad=2;let mn=Math.min(...a),mx=Math.max(...a),diff=mx-mn||1;const pt=(v,i)=>[(i/(a.length-1)*(w-2*pad)+pad),h-pad-(v-mn)/diff*(h-2*pad)];const lines=a.slice(1).map((v,i)=>{const p1=pt(a[i],i),p2=pt(v,i+1);return `<line x1="${p1[0]}" y1="${p1[1]}" x2="${p2[0]}" y2="${p2[1]}" stroke="${v>=a[i]?'#e94752':'#1469d5'}" stroke-width="2" stroke-linecap="round"/>`}).join('');const last=pt(a.at(-1),a.length-1);return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true"><line x1="2" y1="${h/2}" x2="${w-2}" y2="${h/2}" stroke="#d8e1ec" stroke-dasharray="2 3"/>${lines}<circle cx="${last[0]}" cy="${last[1]}" r="2.5" fill="${a.at(-1)>=a.at(-2)?'#e94752':'#1469d5'}"/></svg>`}
-function mlShortSourceDay(v,id){const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(String(v||''));if(!m)return '공식 · '+String(v||'날짜 확인 중');const y=Number(m[1]),day=Number(m[2])+'월 '+Number(m[3])+'일';const part=(y===new Date().getFullYear()?day:y+'년 '+day);return part+(id==='RBA'?'부터 적용':' 기준');}
-function metricRow(d,home=false){if(d.id==='RBA'&&!d.real)return `<button class="metric-row" onclick="openDetail('RBA')"><span class="metric-name">호주 RBA 기준금리<span class="metric-sub">🇦🇺 호주 · RBA 공식 연동 대기</span></span><span class="metric-value">—</span><span class="metric-chg">—</span><span class="row-mini"></span></button>`;const dif=conciseChange(d);const latest=d.id==='FED'?validLatestFomc():null;const sub=home?'':`<span class="metric-sub">${flags[d.region]} ${countryNames[d.region]} · ${d.real?mlShortSourceDay(d.asOf,d.id):d.id==='BOK'?'ECOS 연동 대기':d.freq+'별 데모'}${latest?' · FOMC '+latest.date.slice(5).replace('-','.') : ''}</span>`;return `<button class="metric-row" onclick="openDetail('${d.id}')" title="${safe(d.name)} 상세 보기"><span class="metric-name">${safe(d.name)}${sub}${typeof window.mlRefreshBadge==='function'?window.mlRefreshBadge(d):''}</span><span class="row-mini">${sparkSVG(d)}</span><span class="metric-value">${valueText(d)}</span><span class="metric-chg ${dif.c}" ${dif.note?`title="${safe(dif.note)}"`:""}>${dif.text}</span></button>`}
+function mlShortSourceDay(v,id){const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(String(v||''));if(!m)return '공식 · '+String(v||'날짜 확인 중');const y=Number(m[1]),day=Number(m[2])+'월 '+Number(m[3])+'일';const part=(y===new Date().getFullYear()?day:y+'년 '+day);return part+((id==='RBA'||id==='ECB')?'부터 적용':' 기준');}
+function metricRow(d,home=false){if(d.id==='RBA'&&!d.real)return `<button class="metric-row" onclick="openDetail('RBA')"><span class="metric-name">호주 RBA 기준금리<span class="metric-sub">🇦🇺 호주 · RBA 공식 연동 대기</span></span><span class="metric-value">—</span><span class="metric-chg">—</span><span class="row-mini"></span></button>`;const dif=conciseChange(d);const latest=d.id==='FED'?validLatestFomc():null;const sub=home?'':`<span class="metric-sub">${flags[d.region]} ${countryNames[d.region]} · ${d.real?mlShortSourceDay(d.asOf,d.id):d.id==='BOK'?'ECOS 연동 대기':d.id==='ECB'?'ECB 공식 연동 대기':d.freq+'별 데모'}${latest?' · FOMC '+latest.date.slice(5).replace('-','.') : ''}</span>`;return `<button class="metric-row" onclick="openDetail('${d.id}')" title="${safe(d.name)} 상세 보기"><span class="metric-name">${safe(d.name)}${sub}${typeof window.mlRefreshBadge==='function'?window.mlRefreshBadge(d):''}</span><span class="row-mini">${sparkSVG(d)}</span><span class="metric-value">${valueText(d)}</span><span class="metric-chg ${dif.c}" ${dif.note?`title="${safe(dif.note)}"`:""}>${dif.text}</span></button>`}
 function renderHome(){const ids=['KOSPI','SP500','NASDAQ','USDKRW','UST10','DXY','WTI','GOLD','VIX','KR_CPI','US_CPI','KR_LEI'];document.getElementById('overview-cards').innerHTML=ids.map(id=>{const d=BY_ID[id],dif=conciseChange(d);return `<button class="market-card" onclick="openDetail('${id}')"><div class="line1"><span class="flag">${flags[d.region]}</span><span class="metric-title">${safe(d.name)}${d.real?' <small style="color:#168065;font-size:9px;">● 공식</small>':''}</span><span style="color:#bec7d5">↗</span></div><div class="amount">${number(d.value,d.digits)}<span style="font-size:10px;color:#a0aabc;font-weight:600;margin-left:3px">${d.unit}</span></div><span class="change ${dif.c}">${dif.text}</span><div class="mini-wrap">${sparkSVG(d)}</div></button>`}).join('');const homePick=[['KR_LEI','US_PMI','CN_IP'],['KR_CPI','US_CPI','EA_HICP'],['KR_UNEMP','US_NFP','JP_WAGE'],['KR_M2','FED_ASSETS','CN_TSF'],['UST10','KTB10','BOJ'],['USDKRW','USDJPY','DXY'],['KOSPI','SP500','VIX'],['WTI','GOLD','COPPER']];document.getElementById('category-summaries').innerHTML=categories.map((cat,i)=>`<div class="panel category-panel"><div class="section-heading" style="margin-bottom:7px"><h2 class="section-title"><span class="cat-dot" style="background:${['#457ee2','#f2a344','#26a787','#885cc0','#4c659c','#2f9aad','#d65a70','#c98745'][i]}"></span>${cat}</h2><button class="more" onclick="goSector(${i})">더보기 →</button></div>${homePick[i].map(id=>metricRow(BY_ID[id],true)).join('')}</div>`).join('');const compact=newsDemo.slice(0,6).map((n,i)=>`<button class="news-entry" onclick="navigate('news')"><div class="news-time"><span class="news-badge">${n[0]}</span>시연 뉴스 ${i+1} · ${n[1]}</div><p class="news-text">${n[2]}</p></button>`).join('');document.getElementById('news-side-list').innerHTML=compact;document.getElementById('news-big-list').innerHTML=newsDemo.map((n,i)=>`<div class="news-entry" style="cursor:default"><div class="news-time"><span class="news-badge">${n[0]}</span>데모 콘텐츠 · ${n[1]}</div><p class="news-text">${n[2]}</p><p class="source-note" style="margin:8px 0 0">실제 뉴스 기사 아님 · 향후 원문 링크와 발행시각이 표시될 예정</p></div>`).join('')}
 function navigate(p){document.querySelectorAll('.page').forEach(x=>x.classList.toggle('active',x.id===p));document.querySelectorAll('[data-nav]').forEach(x=>x.classList.toggle('active',x.dataset.nav===p));window.scrollTo({top:0,behavior:'instant'});location.hash=p==='home'?'home':p;if(p==='sectors')renderSectors();if(p==='compare')renderCompare()}function goSector(i){sectorIndex=i;region='all';document.getElementById('region-filter').value='all';navigate('sectors')}function setRegion(v){region=v;renderSectors()}function renderSectors(){document.getElementById('sector-tabs').innerHTML=categories.map((c,i)=>`<button class="category-pill ${i===sectorIndex?'active':''}" onclick="sectorIndex=${i};renderSectors()">${c}</button>`).join('');document.getElementById('catalog-heading').textContent=categories[sectorIndex];const filtered=D.filter(d=>d.cat===categories[sectorIndex]&&(region==='all'||d.region===region));const officialCount=filtered.filter(d=>d.real).length;const sampleCount=filtered.filter(d=>!d.real&&!d.compareRequiresOfficial).length;const pendingCount=filtered.filter(d=>!d.real&&d.compareRequiresOfficial).length;document.getElementById('catalog-count').textContent=`지표 ${filtered.length}개 · 공식 ${officialCount}개${sampleCount?' · 시연 '+sampleCount+'개':''}${pendingCount?' · 공식 연동 대기 '+pendingCount+'개':''}`;document.getElementById('catalog-list').innerHTML=filtered.length?filtered.map(x=>metricRow(x)).join(''):'<div class="empty">선택한 국가에 해당하는 시연 지표가 없습니다.</div>'}
 function daysSpan(){return{'1M':31,'3M':92,'6M':184,'1Y':366,'3Y':1096,'5Y':1828,'10Y':3653,'ALL':36500}[period]||1828}
+// For negative starting policy rates, use |baseline| as the denominator so
+// an increase remains positive. A zero baseline has no defined relative %.
+// This is a relative RATE LEVEL change, never a bond investment return.
+function mlSignedPct(value,base){return Number.isFinite(value)&&Number.isFinite(base)&&Math.abs(base)>1e-9?(value-base)/Math.abs(base)*100:null;}
+window.mlSignedPct=mlSignedPct;
 function pctEligible(d){return !!d && (d.kind==='price'||d.kind==='index'||(d.kind==='rate'&&d.real&&mlCompareHasActualSeries(d)));}
 function setPeriod(p){period=p;renderCompare()}function setMode(m){mode=m;renderCompare()}function setCompare(ids){compareIds=[...new Set(ids.filter(id=>mlCompareEligible(BY_ID[id])))].slice(0,3);mode=compareIds.every(id=>pctEligible(BY_ID[id]))?'pct':'raw';navigate('compare')}
 function getAligned(ids,span){
@@ -348,7 +355,7 @@ function mlSetCompareLayout(next){
 }
 
 function renderCompare(){compareIds=compareIds.filter(id=>mlCompareEligible(BY_ID[id])).slice(0,3);document.getElementById('period-controls').innerHTML=['1M','3M','6M','1Y','3Y','5Y','10Y','ALL'].map(p=>`<button class="period-btn ${p===period?'active':''}" onclick="setPeriod('${p}')">${p==='ALL'?'전체':p}</button>`).join('');document.getElementById('mode-controls').innerHTML=['pct','raw'].map(m=>`<button class="mode-btn ${m===mode?'active':''}" onclick="setMode('${m}')">${m==='pct'?'% 변동':'원값'}</button>`).join('');const aligned=getAligned(compareIds,daysSpan());
-const valid=compareIds.every((id,i)=>pctEligible(BY_ID[id])&&(window.MarketLensCompareZoom?.eligibleBase(id,i,aligned) ?? ((aligned.find(r=>Number.isFinite(r.vals[i]))?.vals[i]??0)>0)));
+const valid=compareIds.every((id,i)=>pctEligible(BY_ID[id])&&(window.MarketLensCompareZoom?.eligibleBase(id,i,aligned) ?? (Math.abs(aligned.find(r=>Number.isFinite(r.vals[i]))?.vals[i]??0)>1e-9)));
 const invalidRequested=mode==='pct'&&!valid;
 const actually=invalidRequested?'raw':mode;
 if(invalidRequested){
@@ -378,7 +385,7 @@ if(compareIds.length===0){
   document.getElementById('compare-meta').innerHTML='<span>지표를 선택하면 실제 관측치와 시연 데이터를 구분해 표시합니다.</span>';
   return;
 }
-let note=compareIds.length+' / 3 지표 · '+(compareIds.some(id=>BY_ID[id].real)?'● 공식 연결 지표 포함 · 다른 지표는 예시':'최신값은 시연용 예시');if(invalidRequested)note+=' · 선택기간 첫 실제 관측값이 0 이하이거나 상대 % 계산이 부적합한 지표가 있어 원값으로 표시합니다. 금리는 bp 변동도 참고하세요.';if(compareIds.includes('FED')&&BY_ID.FED.targetRange?.connected)note+=' · Fed는 비교차트에서 목표범위 상한을 표시(하한은 상세 화면에서 함께 확인)';if(actually==='pct')note+=' · 지표별 선택기간 첫 실제 관측치 = 0% (시작일은 지표마다 다를 수 있음)';if(period==='10Y')note+=' · 10년 미만 지표는 실제 확보된 기간만 표시';if(compareIds.includes('RBA'))note+=' · RBA: 공식 정책 적용일을 바탕으로 표시한 유효 목표금리(해당 날짜의 별도 거래 관측치 아님)';document.getElementById('compare-note').textContent=note;if(compareIds.includes('FED')&&!BY_ID.FED.targetRange?.connected)document.getElementById('compare-chart').innerHTML='<div class="empty" style="padding:125px 15px">Fed 정책금리 목표범위 공식 시계열이 아직 연결되지 않았습니다.<br>데이터 연동 후 비교할 수 있습니다.</div>';
+let note=compareIds.length+' / 3 지표 · '+(compareIds.some(id=>BY_ID[id].real)?'● 공식 연결 지표 포함 · 다른 지표는 예시':'최신값은 시연용 예시');if(invalidRequested)note+=' · 선택기간 시작값이 0%이거나 %변동 계산이 불가능해 원값으로 표시합니다. 0% 기준 상대변동률은 정의되지 않습니다.';if(compareIds.includes('FED')&&BY_ID.FED.targetRange?.connected)note+=' · Fed는 비교차트에서 목표범위 상한을 표시(하한은 상세 화면에서 함께 확인)';if(actually==='pct')note+=' · 시작값 대비 상대변동률(음수 시작값은 |시작값| 기준, 0% 시작값은 계산 불가) · 금리는 bp 변동도 확인하세요 · 투자수익률 아님';if(period==='10Y')note+=' · 10년 미만 지표는 실제 확보된 기간만 표시';if(compareIds.includes('ECB'))note+=' · ECB 예금금리는 적용일 사이에도 유효한 정책금리(일별 거래 관측치 아님)';if(compareIds.includes('RBA'))note+=' · RBA: 공식 정책 적용일을 바탕으로 표시한 유효 목표금리(해당 날짜의 별도 거래 관측치 아님)';document.getElementById('compare-note').textContent=note;if(compareIds.includes('FED')&&!BY_ID.FED.targetRange?.connected)document.getElementById('compare-chart').innerHTML='<div class="empty" style="padding:125px 15px">Fed 정책금리 목표범위 공식 시계열이 아직 연결되지 않았습니다.<br>데이터 연동 후 비교할 수 있습니다.</div>';
 else if(mlCompareLayout==='split'&&compareIds.length>1&&window.MarketLensCompareReadability){
   window.MarketLensCompareReadability.renderSplit(
     document.getElementById('compare-chart'),compareIds,aligned,actually,
@@ -406,7 +413,7 @@ function drawChart(el,ids,rows,m,h,isDetail=false,seriesColors=colors){
   const pw=w-left-right,ph=bottom-top;
   const bases=window.MarketLensCompareZoom?.baseline(ids,rows,isDetail) ?? ids.map((id,i)=>rows.find(r=>Number.isFinite(r.vals[i]))?.vals[i]??null);
   if(isPct){
-    datasets=datasets.map((arr,i)=>arr.map(v=>v!==null&&Number.isFinite(v)&&bases[i]>0?(v/bases[i]-1)*100:null));
+    datasets=datasets.map((arr,i)=>arr.map(v=>mlSignedPct(v,bases[i])));
   }
   const ranges=datasets.map(a=>{
     const good=a.filter(Number.isFinite);
@@ -494,7 +501,7 @@ function drawChart(el,ids,rows,m,h,isDetail=false,seriesColors=colors){
       }else part.push(`${x(i).toFixed(1)},${y(v,j).toFixed(1)}`);
     });
     if(part.length)segs.push(part);
-    const path=segs.map(part=>{if(ids[j]==='RBA'&&part.length){const pairs=part.map(pt=>pt.split(','));return `<path d="M ${pairs[0][0]} ${pairs[0][1]}${pairs.slice(1).map(pt=>` H ${pt[0]} V ${pt[1]}`).join('')}"/>`;}return `<polyline points="${part.join(' ')}"/>`;}).join('');
+    const path=segs.map(part=>{if((ids[j]==='RBA'||ids[j]==='ECB')&&part.length){const pairs=part.map(pt=>pt.split(','));return `<path d="M ${pairs[0][0]} ${pairs[0][1]}${pairs.slice(1).map(pt=>` H ${pt[0]} V ${pt[1]}`).join('')}"/>`;}return `<polyline points="${part.join(' ')}"/>`;}).join('');
     let idx=arr.length-1;
     while(idx>=0&&!Number.isFinite(arr[idx]))idx--;
     if(idx<0)return `<g fill="none" stroke="${seriesColors[j]}" stroke-width="2.7">${path}</g>`;
@@ -538,7 +545,7 @@ function drawChart(el,ids,rows,m,h,isDetail=false,seriesColors=colors){
     line.setAttribute('x1',x(idx));line.setAttribute('x2',x(idx));line.setAttribute('opacity','1');
     tip.innerHTML=`<b>${safe(r.date)}</b>`+ids.map((id,j)=>{
       const v=r.vals[j],d=BY_ID[id];
-      const p=m==='pct'&&v!==null&&bases[j]>0?(v/bases[j]-1)*100:null;
+      const p=m==='pct'?mlSignedPct(v,bases[j]):null;
       return `<span style="color:${seriesColors[j]}">●</span> ${safe(d.name)}: <strong>${v===null?'—':number(v,d.digits)} ${d.unit}</strong>${p!==null?' · '+(p>=0?'+':'')+number(p,2)+'%':''}<br/>`;
     }).join('');
     tip.style.display='block';
@@ -673,6 +680,7 @@ function mlGovBondDetail(d,dif){
 }
 function openDetail(id){
   const d=BY_ID[id];if(!d)return;detailId=id;
+  if(id==='ECB'&&typeof openEcbPolicyDetail==='function')return openEcbPolicyDetail(d);
   if(id==='RBA'&&typeof openRbaPolicyDetail==='function')return openRbaPolicyDetail(d);
   if(id==='BOJ'&&typeof openBojPolicyDetail==='function')return openBojPolicyDetail(d);
 if(id==='BOK'){if(typeof openBokPolicyDetail==='function')return openBokPolicyDetail(d);}
@@ -738,10 +746,10 @@ function openSelector(purpose){selectorPurpose=purpose;document.getElementById('
     ? `<div style="font-size:11px;color:#76879f;padding:10px 12px;line-height:1.65;border-bottom:1px solid #eef1f6">비교 가능 ${allCount}개 · 최대 3개 선택 · 장단기 금리차·수익률곡선 제외 · 일부 미연동 지표는 시연 데이터로 비교할 수 있습니다(실제 관측치 아님)</div>`
     : `<div style="font-size:11px;color:#76879f;padding:10px 12px;border-bottom:1px solid #eef1f6">전체 등록 지표 ${D.length}개 · 공식/시연 구분 표시</div>`;
   const results=matches.map(d=>{
-    const quote=(d.id==='FED'||d.id==='BOK'||d.id==='RBA')
+    const quote=(d.id==='ECB'&&!d.real)?'공식 연동 대기':(d.id==='FED'||d.id==='BOK'||d.id==='RBA')
       ? (d.id==='RBA'?(d.real?number(d.value,d.digits)+'%':'공식 연동 대기'):valueText(d)+(d.id==='BOK'&&d.real?'%':''))
       : number(d.value,d.digits)+' '+d.unit;
-    const status=d.real?'● 공식 '+(d.asOf||''):((d.id==='BOK'||d.id==='RBA')?'공식 연동 대기':'시연 데이터');
+    const status=d.real?'● 공식 '+(d.asOf||''):((d.id==='BOK'||d.id==='RBA'||d.id==='ECB')?'공식 연동 대기':'시연 데이터');
     return `<button class="selector-item" onclick="selectMetric('${d.id}')"><b>${flags[d.region]||''} ${safe(d.name)}</b><span>${safe(d.cat)} · ${safe(status)} · ${safe(quote)}</span></button>`;
   }).join('');
   document.getElementById('selector-results').innerHTML=summary+(results||'<div class="empty">검색 결과가 없어요.</div>');
@@ -879,6 +887,8 @@ loadOfficialFomcDecision();
 <script src="assets/metric_registry.js"></script>
 <!-- Market Lens V4.24.1: RBA policy connector (before comparison zoom wrappers) -->
 <script src="assets/rba_policy_live.js"></script>
+<!-- ML_V4243_ECB_DFR: ECB official deposit facility rate connector -->
+<script src="assets/ecb_dfr_live.js"></script>
 <!-- Market Lens V4.18.4 smart raw axes -->
 <script src="assets/compare_smart_axes.js"></script>
 <!-- Market Lens V4.18.5 - compare readability -->

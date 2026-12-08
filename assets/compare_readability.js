@@ -30,11 +30,11 @@
     if(!Array.isArray(start))return null;
     const peaks=ids.map((id,i)=>{
       const b=rows.find(r=>r&&Array.isArray(r.vals)&&Number.isFinite(r.vals[i]))?.vals[i];
-      if(!(typeof b==='number'&&Number.isFinite(b)&&b>0))return null;
+      if(!(typeof b==='number'&&Number.isFinite(b)&&Math.abs(b)>1e-9))return null;
       let peak=0;
       for(const r of rows){
         const v=r.vals&&r.vals[i];
-        if(typeof v==='number'&&Number.isFinite(v))peak=Math.max(peak,Math.abs((v/b-1)*100));
+        if(typeof v==='number'&&Number.isFinite(v))peak=Math.max(peak,Math.abs((v-b)/Math.abs(b)*100));
       }
       return peak;
     });
@@ -62,7 +62,8 @@
     const ts=rows.map(r=>Date.parse(r.date+'T00:00:00Z'));
     if(ts.some(n=>!Number.isFinite(n)))return;
     const first=ts[0],last=ts[ts.length-1],span=Math.max(1,last-first);
-    const bases=ids.map((_,i)=>{
+    // Match the visible chart's original-period baseline even after zoom.
+    const bases=root.MarketLensCompareZoom?.baseline(ids,rows,false) ?? ids.map((_,i)=>{
       const found=rows.find(r=>Number.isFinite(r.vals[i]));
       return found?found.vals[i]:null;
     });
@@ -90,8 +91,9 @@
         const digits=Math.max(0,Math.min(6,Number(data&&data.digits)||2));
         const formatted=observed?value.toLocaleString('ko-KR',{maximumFractionDigits:digits}):'해당 날짜 관측 없음';
         const baseline=bases[j];
-        const change=mode==='pct'&&observed&&baseline>0
-          ?' · '+((value/baseline-1)*100).toFixed(2)+'%':'';
+        const pct=mode==='pct'&&observed&&Number.isFinite(baseline)&&Math.abs(baseline)>1e-9
+          ?(value-baseline)/Math.abs(baseline)*100:null;
+        const change=pct===null?'':' · '+(pct>=0?'+':'')+pct.toFixed(2)+'%';
         v.tip.textContent=rows[index].date+' · '+(data&&data.name||ids[j])+' : '+formatted+(observed?' '+(data&&data.unit||''):'')+change;
         v.tip.style.display='block';
         const bounds=v.svg.getBoundingClientRect();

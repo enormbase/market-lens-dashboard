@@ -34,6 +34,25 @@
     const a = iso(zoom.start), b = iso(zoom.end);
     const result = rows.filter(p => p.date >= a && p.date <= b);
     const n = rows[0].vals.length;
+    if (state.id === 'ECB' && state.kind === 'policy') {
+      // ECB publishes effective-date CHANGES, not daily observations. During
+      // a flat-rate interval there may be no changes inside the zoom window.
+      // Derive the in-force rate at its boundaries for DISPLAY ONLY; never
+      // append these boundary dates to the official dataset.
+      const inForce = date => {
+        let value = null;
+        for (const row of rows) {
+          if (row.date > date) break;
+          if (real(row.vals[0])) value = row.vals[0];
+        }
+        return value;
+      };
+      if (!result.length || result[0].date !== a)
+        result.unshift({date: a, vals: [inForce(a)]});
+      if (result[result.length - 1].date !== b)
+        result.push({date: b, vals: [inForce(b)]});
+      return result;
+    }
     if (!result.length || result[0].date !== a)
       result.unshift({date: a, vals: Array(n).fill(null)});
     if (result[result.length - 1].date !== b)
@@ -78,6 +97,17 @@
       const last = dates.filter(p=>p.date<=end).at(-1);
       if (last && res.at(-1).date!==end) res.push({date:end,vals:[last.value]});
       return res;
+    }
+    if (id === 'ECB') {
+      const end = new Date().toISOString().slice(0,10);
+      const cutoff = iso(ms(end) - (DETAIL_DAYS[detailPeriod] || 1828) * DAY);
+      const prior = dates.filter(p=>p.date<=cutoff).at(-1);
+      const changes = dates.filter(p=>p.date>cutoff&&p.date<=end);
+      const selected = prior?[{date:cutoff,vals:[prior.value]}]:[{date:cutoff,vals:[null]}];
+      changes.forEach(p=>selected.push({date:p.date,vals:[p.value]}));
+      const last = dates.filter(p=>p.date<=end).at(-1);
+      if(last&&selected.at(-1).date!==end)selected.push({date:end,vals:[last.value]});
+      return selected;
     }
     const end = dates[dates.length - 1].date;
     const cutoff = iso(ms(end) - (DETAIL_DAYS[detailPeriod] || 1828) * DAY);
@@ -483,7 +513,7 @@
       resetSelection();
     }
     const res = originalOpenDetail.apply(this, arguments);
-    if (id === 'FED' || id === 'BOK' || id === 'BOJ' || id === 'RBA') {
+    if (id === 'FED' || id === 'BOK' || id === 'BOJ' || id === 'RBA' || id === 'ECB') {
       state.kind = 'policy';
       state.full = policyRows(id);
       state.shown = filterRows(state.full, state.zoom);

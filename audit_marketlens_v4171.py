@@ -495,6 +495,43 @@ def check_rba_decision(data, out, data_dir):
     out['notes'].append('회의의 실제 최신성·발표문 진위는 외부 원문 확인이 필요함')
 
 
+def check_ecb_dfr(data, out):
+    # ECB official policy effective dates, not daily market observations.
+    if not isinstance(data,dict) or data.get('series')!='ECB_DFR' or data.get('country')!='EA':
+        out['errors'].append('ECB DFR series/country identifier invalid');return
+    if data.get('frequency')!='policy_effective_dates':
+        out['errors'].append('ECB DFR frequency must be effective dates')
+    rows=data.get('points')
+    if not isinstance(rows,list) or len(rows)<18:
+        out['errors'].append('ECB DFR historical points missing/too short');return
+    dates=[]
+    for p in rows:
+        if not isinstance(p,dict) or not isinstance(p.get('date'),str):
+            out['errors'].append('ECB DFR point shape invalid');return
+        raw=p['date'];d=parse_day(raw);value=finite(p.get('value'))
+        if d is None or len(raw)!=10 or value is None or not -5<=value<=20:
+            out['errors'].append('ECB DFR date/rate invalid');return
+        dates.append(d)
+    if dates!=sorted(set(dates)):
+        out['errors'].append('ECB DFR dates unsorted or duplicate')
+    if dates[0]>out['today']-timedelta(days=3650):
+        out['errors'].append('ECB DFR history shorter than ten years')
+    if dates[-1]>out['today']:
+        out['errors'].append('ECB DFR future effective date')
+    if str(dates[-1])!=data.get('as_of'):
+        out['errors'].append('ECB DFR as_of mismatch')
+    last=data.get('last_change')
+    if isinstance(last,dict):
+        before,after,bp=finite(last.get('before')),finite(last.get('after')),finite(last.get('change_bp'))
+        if None in (before,after,bp) or abs((after-before)*100-bp)>.02 or str(last.get('date')) not in {str(d) for d in dates}:
+            out['errors'].append('ECB DFR last_change inconsistency')
+    else:out['warnings'].append('ECB DFR last_change missing')
+    if not str(data.get('source_url','')).startswith('https://data.ecb.europa.eu/'):
+        out['warnings'].append('ECB official source link requires review')
+    out['notes'].append(f'ECB DFR policy history {len(rows)} changes / {dates[0]} to {dates[-1]} / latest {rows[-1]["value"]}%')
+    out['notes'].append('This audit validates stored data structure, not upstream announcement freshness')
+
+
 def check_file(path, today, max_age):
     out = record(path.name, today)
     try:
@@ -513,6 +550,8 @@ def check_file(path, today, max_age):
         check_fomc_decision(data, out)
     elif name == "rba_decision.json":
         check_rba_decision(data, out, path.parent)
+    elif name == 'ecb_dfr.json':
+        check_ecb_dfr(data, out)
     else:
         check_standard(data, out, max_age)
     return out
