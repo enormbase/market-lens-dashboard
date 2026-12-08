@@ -330,6 +330,12 @@ jobs:
           cp assets/bund10_live.js _site/assets/ && test -s _site/assets/bund10_live.js && grep -q 'assets/bund10_live.js' _site/index.html
           cp assets/rba_policy_live.js _site/assets/ && test -s _site/assets/rba_policy_live.js && grep -q 'assets/rba_policy_live.js' _site/index.html
 
+          # ML_V42453_COUNTRY_CATALOG_PAGES: required country catalog asset
+          test -s assets/country_catalog.js
+          grep -Fq 'src="assets/country_catalog.js"' _site/index.html
+          cp assets/country_catalog.js _site/assets/country_catalog.js
+          test -s _site/assets/country_catalog.js
+
           touch _site/.nojekyll
 
       - name: Publish per-series check status (workflow outcomes and stored JSON validation)
