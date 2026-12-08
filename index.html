@@ -131,6 +131,7 @@ add('UST2','미국 국채 2년','금리·채권·신용시장','US',3.74,'%',2,'
 add('UST5','미국 국채 5년','금리·채권·신용시장','US',3.90,'%',2,'rate','중기 국채금리로 통화정책 전망과 경기 기대에 민감합니다.','주');
 add('UST10','미국 국채 10년','금리·채권·신용시장','US',4.11,'%',2,'rate','미국 대표 장기금리로 글로벌 금융시장에서 널리 활용됩니다.','주');
 add('UST30','미국 국채 30년','금리·채권·신용시장','US',4.55,'%',2,'rate','미국 초장기 국채 수익률입니다.','주');
+add('PBOC_ON','중국 인민은행 익일물 역레포','금리·채권·신용시장','CN',Number.NaN,'%',2,'rate','중국 인민은행(PBOC)의 익일물 역레포 정책금리입니다. 공식 데이터 연동 후 실제 발표된 관측일만 표시합니다.','일');
 add('PBOC','중국 인민은행 역레포 7일','금리·채권·신용시장','CN',1.45,'%',2,'rate','중국 단기 금융시장에 영향을 주는 정책금리입니다.','수시');
 add('LPR1','중국 LPR 1년','금리·채권·신용시장','CN',3.1,'%',2,'rate','중국 기업대출 기준금리 환경입니다.','월');
 add('RBA','호주 RBA 기준금리','금리·채권·신용시장','AU',Number.NaN,'%',2,'rate','호주중앙은행(RBA)의 Cash Rate Target 정책금리입니다. 은행 간 실제 거래금리(AONIA)와는 다릅니다.','수시');
@@ -178,7 +179,7 @@ const ML_COMPARE_LIVE_ONLY = new Set([
   'BOK','FED','SOFR','CD91','CALL_KR',
   'KTB2','KTB3','KTB5','KTB10','KTB30',
   'UST3M','UST2','UST5','UST10','UST30',
-  'EFFR','TONA','TONAR','BOJ','ECB','ESTR','JGB2','JGB5','JGB10','JGB30'
+  'EFFR','TONA','TONAR','BOJ','PBOC_ON','ECB','ESTR','JGB2','JGB5','JGB10','JGB30'
 ]);
 function mlCompareIsSpecialAnalysis(d){
   if(!d)return true;
@@ -223,6 +224,7 @@ function updateOfficialCoverageBanner(){
   if(BY_ID.SOFR.real)parts.push('SOFR');
   if(BY_ID.EFFR?.real)parts.push('미국 EFFR');
    if(BY_ID.TONA?.real)parts.push('일본 TONA');
+if(BY_ID.PBOC_ON?.real)parts.push('중국 익일물 역레포 정책금리');
     if(BY_ID.BOJ?.real)parts.push('일본은행 정책금리');
     if(['JGB2','JGB5','JGB10','JGB30'].some(id=>BY_ID[id]?.real))parts.push('일본 국채 '+(['JGB2','JGB5','JGB10','JGB30'].filter(id=>BY_ID[id]?.real).map(id=>id.replace('JGB','')+'년').join('·'))+'물');
    const krIds=['KTB2','KTB3','KTB5','KTB10','KTB30'].filter(id=>BY_ID[id]?.real);
@@ -893,6 +895,8 @@ loadOfficialFomcDecision();
 <script src="assets/estr_live.js"></script>
 <!-- ML_V4245_BUND10: Bundesbank daily German benchmark, Eurozone group -->
 <script src="assets/bund10_live.js"></script>
+<!-- ML_V425_PBOC: official overnight reverse-repo rate -->
+<script src="assets/pboc_overnight_live.js"></script>
 <!-- Market Lens V4.18.4 smart raw axes -->
 <script src="assets/compare_smart_axes.js"></script>
 <!-- Market Lens V4.18.5 - compare readability -->

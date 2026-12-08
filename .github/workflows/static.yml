@@ -181,6 +181,13 @@ jobs:
       - name: Warn if Bundesbank current 10Y Bund refresh fails
         if: ${{ steps.bund_rate.outcome == 'failure' }}
         run: echo '::warning title=Bundesbank 10Y Bund unavailable::Keeping prior verified data. Do not use demonstration fallback.'
+      - name: Fetch PBOC official overnight reverse-repo policy rate
+        id: pboc_overnight
+        continue-on-error: true
+        run: python3 update_pboc_overnight.py --apply
+      - name: Warn if PBOC overnight collection fails
+        if: ${{ steps.pboc_overnight.outcome == 'failure' }}
+        run: echo '::warning title=PBOC overnight unavailable::Keep prior verified Chinese policy data; no synthetic fallback.'
       - name: Fetch official FOMC statement and meeting result (Fed cross-check)
         # A new FOMC decision can precede the new effective-date FRED observation;
         # keep the previous verified snapshot, and allow Treasury/Fed deployment.
@@ -279,6 +286,7 @@ jobs:
           if [ -f data/ecb_dfr.json ]; then git add data/ecb_dfr.json; fi
           if [ -f data/estr.json ]; then git add data/estr.json; fi
           if [ -f data/bund10.json ]; then git add data/bund10.json; fi
+          if [ -f data/pboc_overnight.json ]; then git add data/pboc_overnight.json; fi
           if [ -f data/rba_decision.json ]; then git add data/rba_decision.json; fi
           for curve in data/curve_us.json data/curve_jp.json data/curve_kr.json; do
             if [ -f "$curve" ]; then git add "$curve"; fi
@@ -309,6 +317,7 @@ jobs:
           if [ -f data/ecb_dfr.json ]; then cp data/ecb_dfr.json _site/data/; fi
           if [ -f data/estr.json ]; then cp data/estr.json _site/data/; fi
           if [ -f data/bund10.json ]; then cp data/bund10.json _site/data/; fi
+          if [ -f data/pboc_overnight.json ]; then cp data/pboc_overnight.json _site/data/; fi
           if [ -f data/rba_decision.json ]; then cp data/rba_decision.json _site/data/; fi
           mkdir -p _site/assets
           cp assets/yield_analysis.css assets/yield_analysis.js assets/kr_treasury_live.js assets/bok_policy_live.js assets/cd91_live.js assets/call_kr_live.js assets/effr_live.js _site/assets/ && test -s _site/assets/kr_treasury_live.js && test -s _site/assets/bok_policy_live.js && grep -q 'assets/kr_treasury_live.js' _site/index.html && grep -q 'assets/bok_policy_live.js' _site/index.html && test -s _site/assets/cd91_live.js && grep -q 'assets/cd91_live.js' _site/index.html && test -s _site/assets/call_kr_live.js && grep -q 'assets/call_kr_live.js' _site/index.html && test -s _site/assets/effr_live.js && grep -q 'assets/effr_live.js' _site/index.html
@@ -328,6 +337,7 @@ jobs:
           cp assets/ecb_dfr_live.js _site/assets/ && test -s _site/assets/ecb_dfr_live.js && grep -q 'assets/ecb_dfr_live.js' _site/index.html
           cp assets/estr_live.js _site/assets/ && test -s _site/assets/estr_live.js && grep -q 'assets/estr_live.js' _site/index.html
           cp assets/bund10_live.js _site/assets/ && test -s _site/assets/bund10_live.js && grep -q 'assets/bund10_live.js' _site/index.html
+          cp assets/pboc_overnight_live.js _site/assets/ && test -s _site/assets/pboc_overnight_live.js && grep -q 'assets/pboc_overnight_live.js' _site/index.html && test -s _site/data/pboc_overnight.json
           cp assets/rba_policy_live.js _site/assets/ && test -s _site/assets/rba_policy_live.js && grep -q 'assets/rba_policy_live.js' _site/index.html
 
           # ML_V42453_COUNTRY_CATALOG_PAGES: required country catalog asset
