@@ -9,7 +9,7 @@
   "unit": "percent_per_annum",
   "frequency": "trading_day_observations_only",
   "start_date": "2016-12-01",
-  "as_of": "2026-12-07",
+  "as_of": "2026-12-08",
   "points": [
     {
       "date": "2016-12-01",
@@ -10026,6 +10026,10 @@
     {
       "date": "2026-12-07",
       "value": 1.5484
+    },
+    {
+      "date": "2026-12-08",
+      "value": 1.5461
     }
   ]
 }
