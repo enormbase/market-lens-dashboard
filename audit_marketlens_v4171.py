@@ -19,7 +19,7 @@ from pathlib import Path
 KST = timezone(timedelta(hours=9))
 DATE_KEYS = ("date", "observation_date", "observationDate", "time", "timestamp", "TIME", "DATE")
 VALUE_KEYS = ("value", "rate", "y", "VALUE", "value_percent", "yield")
-DAILY_PREFIXES = ("cd91", "call_kr", "effr", "sofr", "tona", "us3m", "us2y", "us5y", "us10y", "us30y")
+DAILY_PREFIXES = ('estr', "cd91", "call_kr", "effr", "sofr", "tona", "us3m", "us2y", "us5y", "us10y", "us30y")
 CURVE_NAMES = {"curve_kr.json", "curve_us.json", "curve_jp.json"}
 DECISION_NAMES = {"bok_decision.json", "fomc_decision.json"}
 
@@ -532,6 +532,36 @@ def check_ecb_dfr(data, out):
     out['notes'].append('This audit validates stored data structure, not upstream announcement freshness')
 
 
+def check_estr(data, out, max_age):
+    # ECB €STR time-index means the underlying transaction date, not publication day.
+    if not isinstance(data, dict) or data.get('series') != 'ESTR' or data.get('country') != 'EA' or data.get('series_key') != 'EST.B.EU000A2X2A25.WT':
+        out['errors'].append('ECB €STR series identity mismatch'); return
+    if data.get('frequency') != 'daily_businessweek':
+        out['errors'].append('ECB €STR frequency incorrect')
+    rows=data.get('points')
+    if not isinstance(rows, list) or len(rows)<500:
+        out['errors'].append('ECB €STR daily history missing/too short'); return
+    dates=[]; seen=set()
+    for p in rows:
+        if not isinstance(p, dict):
+            out['errors'].append('ECB €STR observation shape invalid'); return
+        raw=p.get('date'); day=parse_day(raw); val=finite(p.get('value'))
+        if not isinstance(raw,str) or len(raw)!=10 or day is None or val is None or not -10<=val<=25:
+            out['errors'].append('ECB €STR date or numerical rate invalid'); return
+        if day in seen:
+            out['errors'].append('ECB €STR duplicate date'); return
+        dates.append(day);seen.add(day)
+    if dates!=sorted(dates) or str(dates[0])!='2019-10-01':
+        out['errors'].append('ECB €STR chronology or start date invalid')
+    if str(dates[-1])!=data.get('as_of'):
+        out['errors'].append('ECB €STR as_of differs from last trade date')
+    if dates[-1]>out['today']:
+        out['errors'].append('ECB €STR has a future observation')
+    if not str(data.get('source_url','')).startswith('https://data.ecb.europa.eu/data/datasets/EST/'):
+        out['warnings'].append('ECB €STR official source URL needs review')
+    out['notes'].append(f'ECB €STR official underlying trade dates: {len(rows)} days / {dates[0]} ~ {dates[-1]} / {rows[-1]["value"]}%')
+    check_age(out,dates[-1],max_age)
+
 def check_file(path, today, max_age):
     out = record(path.name, today)
     try:
@@ -552,6 +582,8 @@ def check_file(path, today, max_age):
         check_rba_decision(data, out, path.parent)
     elif name == 'ecb_dfr.json':
         check_ecb_dfr(data, out)
+    elif name == 'estr.json':
+        check_estr(data, out, max_age)
     else:
         check_standard(data, out, max_age)
     return out

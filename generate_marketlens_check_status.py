@@ -21,7 +21,7 @@ SOURCE_FOR_FILE = {
     'bok_rate.json': 'bok', 'cd91.json': 'cd', 'call_kr.json': 'call',
     'fed_target.json': 'fed', 'sofr.json': 'sofr', 'effr.json': 'effr',
     'tona.json': 'tona', 'boj_policy.json': 'boj',
-    'rba_policy.json': 'rba', 'ecb_dfr.json': 'ecb', 'rba_decision.json': 'rba_decision',
+    'rba_policy.json': 'rba', 'ecb_dfr.json': 'ecb', 'estr.json': 'estr', 'rba_decision.json': 'rba_decision',
 }
 
 def main():

@@ -276,7 +276,7 @@
   const EQUITY_FLOW_IDS=new Set('KR_FOREIGN KR_PERSONAL KR_INSTITUTION KQ_FOREIGN KQ_PERSONAL KQ_INSTITUTION'.split(' '));
   const CLAIMS_IDS=new Set('US_CLAIMS'.split(' '));
   const SOURCE={
-    FED:'FRED/Fed',BOK:'BOK ECOS',BOJ:'BIS (BOJ reported)',RBA:'Reserve Bank of Australia',ECB:'ECB Data Portal',
+    FED:'FRED/Fed',BOK:'BOK ECOS',BOJ:'BIS (BOJ reported)',RBA:'Reserve Bank of Australia',ECB:'ECB Data Portal',ESTR:'ECB Data Portal',
     SOFR:'New York Fed',EFFR:'New York Fed',TONA:'Bank of Japan',
     CD91:'BOK ECOS',CALL_KR:'BOK ECOS',
     UST3M:'Fed H.15/FRED',UST2:'Fed H.15/FRED',UST5:'Fed H.15/FRED',
