@@ -289,6 +289,29 @@ def main():
     schedule = download(CALENDAR)
     result = build(pages, fed, schedule, today)
     previous = json.loads(OUTPUT.read_text(encoding='utf-8')) if OUTPUT.exists() else {}
+
+    # Record the first verification time only when a genuinely NEW meeting
+    # replaces a previously verified meeting. Never restart the 24h timer
+    # on subsequent daily collection runs.
+    current_meeting = result['latest_meeting']
+    prior_meeting = previous.get('latest_meeting') or {}
+    old_date = prior_meeting.get('date')
+    new_date = current_meeting['date']
+
+    if old_date and new_date < old_date:
+        raise ValueError('Official meeting date moved backwards; preserve prior verified JSON')
+
+    if old_date == new_date:
+        stamp = prior_meeting.get('first_verified_at_utc')
+        if isinstance(stamp, str) and stamp:
+            current_meeting['first_verified_at_utc'] = stamp
+    elif old_date and new_date > old_date:
+        current_meeting['first_verified_at_utc'] = (
+            dt.datetime.now(dt.timezone.utc)
+            .isoformat(timespec='seconds')
+            .replace('+00:00', 'Z')
+        )
+
     # Don't make a new commit every day if the verified meeting and calendar haven't changed.
     compare_keys = ('latest_meeting', 'last_change_meeting', 'next_scheduled_decision_date')
     if all(result.get(k) == previous.get(k) for k in compare_keys):

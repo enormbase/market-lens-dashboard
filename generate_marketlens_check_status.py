@@ -19,7 +19,7 @@ SOURCE_FOR_FILE = {
     'us10y.json': 'us', 'us30y.json': 'us', 'curve_us.json': 'us',
     'curve_jp.json': 'jp', 'curve_kr.json': 'kr',
     'bok_rate.json': 'bok', 'cd91.json': 'cd', 'call_kr.json': 'call',
-    'fed_target.json': 'fed', 'sofr.json': 'sofr', 'effr.json': 'effr',
+    'fed_target.json': 'fed', 'fomc_decision.json': 'fomc', 'sofr.json': 'sofr', 'effr.json': 'effr',
     'tona.json': 'tona', 'boj_policy.json': 'boj',
     'rba_policy.json': 'rba', 'ecb_dfr.json': 'ecb', 'estr.json': 'estr', 'bund10.json': 'bund', 'rba_decision.json': 'rba_decision',
     'pboc_overnight.json': 'pboc', 'lpr_cn.json': 'lpr',

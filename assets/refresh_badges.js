@@ -12,6 +12,22 @@
     PBOC_ON:'pboc_overnight.json', LPR1:'lpr_cn.json', LPR5:'lpr_cn.json', CGB10:'cgb10_chinabond.json'
   };
   let snapshot=null;
+  let fomcExpiryTimer=null;
+  let fomcExpiryKey=null;
+
+  // Refresh the badge once when the 24-hour notice expires.
+  function scheduleFomcExpiry(stamp, remainingMs){
+    if(fomcExpiryKey===stamp || typeof setTimeout!=='function')return;
+    if(fomcExpiryTimer!==null && typeof clearTimeout==='function')
+      clearTimeout(fomcExpiryTimer);
+    fomcExpiryKey=stamp;
+    fomcExpiryTimer=setTimeout(()=>{
+      fomcExpiryTimer=null;
+      fomcExpiryKey=null;
+      if(typeof renderSectors==='function')renderSectors();
+    },Math.max(1,Math.ceil(remainingMs)+50));
+  }
+
   function sourceFile(d){
     if(FILES[d.id])return FILES[d.id];
     if(/장단기\s*금리차|수익률곡선/.test(d.name||'')){
@@ -39,8 +55,29 @@
     const shortDate=date?
       (Number(date.slice(0,4))===new Date().getFullYear()?'':Number(date.slice(0,4))+'년 ')+
       Number(date.slice(5,7))+'월 '+Number(date.slice(8,10))+'일':'';
-    const label=healthy?'최종 갱신 확인 '+shortDate:stale?(meetingPending?'최종 점검 '+shortDate+' · 회의 재확인 중':'최종 점검 '+shortDate+' · 재확인 필요'):
-      info.collector_outcome==='failure'?'자료 수집 실패':info.audit_ok===false?'자료 검증 필요':'확인 대기';
+    // Only a newly verified FOMC meeting may temporarily replace the
+    // standard refresh badge. Keep the original audit/freshness safeguards.
+    const fomcStatus=snapshot.files['fomc_decision.json'];
+    const fomcVerified=fomcStatus?.audit_ok===true &&
+      fomcStatus.collector_outcome==='success';
+    const latestFomc=healthy && fomcVerified && d.id==='FED' &&
+      typeof validLatestFomc==='function'
+      ? validLatestFomc() : null;
+    const stamp=latestFomc?.first_verified_at_utc;
+    const stampedAt=typeof stamp==='string' &&
+      /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(stamp)
+      ? Date.parse(stamp) : NaN;
+    const ageMs=Date.now()-stampedAt;
+    const newFomcVerified=Number.isFinite(stampedAt) &&
+      ageMs>=0 && ageMs<24*60*60*1000;
+    if(newFomcVerified)
+      scheduleFomcExpiry(stamp,24*60*60*1000-ageMs);
+
+    const label=newFomcVerified?'새 FOMC 결정·발표문 확인 완료':
+      healthy?'최종 갱신 확인 '+shortDate:
+      stale?(meetingPending?'최종 점검 '+shortDate+' · 회의 재확인 중':'최종 점검 '+shortDate+' · 재확인 필요'):
+      info.collector_outcome==='failure'?'자료 수집 실패':
+      info.audit_ok===false?'자료 검증 필요':'확인 대기';
     const title=ok?'자동수집 단계 정상 종료 및 저장된 JSON 품질 검사 통과. 실제 신규 관측치 발표나 원천 서버 직접 수신 여부를 보증하지 않습니다.':'자동수집 단계 실패·지연 또는 저장 JSON 검사 미완료. 이전 값이 유지될 수 있습니다.';
     return `<span class="ml-checked ml-checked-${type}" title="${title}"><i aria-hidden="true"></i>${label}</span>`;
   };
