@@ -41,9 +41,11 @@ def fetch(url, accept):
             return raw.decode('utf-8-sig')
     except Exception as exc: failures.append('urllib '+str(exc)[:160])
     try:
-        cmd=['curl','-fLsS','--connect-timeout','12','--max-time','55','--retry','1',
+        # Retry temporary ECB server errors such as HTTP 503.
+        cmd=['curl','-fLsS','--connect-timeout','12','--max-time','55',
+             '--retry','4','--retry-delay','3','--retry-max-time','125',
              '-H','Accept: '+accept,url]
-        result=subprocess.run(cmd,capture_output=True,timeout=90,check=True)
+        result=subprocess.run(cmd,capture_output=True,timeout=165,check=True)
         if len(result.stdout)>2_000_000: raise ValueError('oversize ECB response')
         return result.stdout.decode('utf-8-sig')
     except Exception as exc: failures.append('curl '+str(exc)[:160])
@@ -171,8 +173,42 @@ def main():
         if old_points and old_points[-1].get('date','')>obj['as_of']:
             raise RuntimeError('ECB returned older history than existing JSON; preserved')
         new_map={p['date']:p['value'] for p in points}
-        if any(p['date'] not in new_map for p in old_points):
-            raise RuntimeError('ECB returned incomplete historical dates; existing JSON preserved')
+        old_map={p['date']:p['value'] for p in old_points}
+
+        # Never silently replace previously verified official values.
+        conflicts=[
+            day for day,value in old_map.items()
+            if day in new_map and abs(new_map[day]-value)>1e-8
+        ]
+        if conflicts:
+            raise RuntimeError(
+                'ECB historical values disagree with stored official data: '
+                + ', '.join(sorted(conflicts)[:10])
+            )
+
+        missing=set(old_map)-set(new_map)
+        if missing:
+            if used!='ECB official rate-history table':
+                raise RuntimeError(
+                    'ECB API returned incomplete historical dates; existing JSON preserved'
+                )
+
+            # The official HTML fallback may omit early effective dates.
+            # Retain only previously verified observations; invent nothing.
+            for day in missing:
+                new_map[day]=old_map[day]
+
+            obj=build_observation(new_map)
+            points=obj['points']
+            print(
+                'ECB fallback: preserved',
+                len(missing),
+                'previously verified historical dates'
+            )
+
+        if old.get('points')==obj['points']:
+            print('No source-observation changes; keeping prior verified ECB JSON')
+            return
     with tempfile.NamedTemporaryFile('w',encoding='utf-8',dir=OUTPUT.parent,prefix='.ecb-',suffix='.tmp',delete=False) as f:
         json.dump(obj,f,ensure_ascii=False,separators=(',',':'));f.write('\n');tmp=Path(f.name)
     tmp.replace(OUTPUT)

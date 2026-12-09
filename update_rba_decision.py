@@ -262,8 +262,15 @@ def main():
     points=policy['points'];last=points[-1]
     if abs(after-float(last['value']))>.00001:
         raise RuntimeError('RBA release rate differs from the official policy JSON. Run policy collector first; preserve previous meeting')
-    eff=last['date']
-    before=round(after-bp/100,4)
+    # Find the last REAL policy-rate change, not the last observation.
+    changes = [current for prior, current in zip(points, points[1:])
+               if abs(float(current['value']) - float(prior['value'])) > 1e-8]
+    if not changes:
+        raise RuntimeError('No verified policy rate change in available history')
+    eff = changes[-1]['date']
+    if dt.date.fromisoformat(eff) > dt.date.fromisoformat(date):
+        raise RuntimeError('Policy rate change later than decision; preserve JSON')
+    before = round(after-bp/100,4)
     if action!='hold':
         diff=(dt.date.fromisoformat(eff)-dt.date.fromisoformat(date)).days
         if not (0<=diff<=7):raise RuntimeError('Latest policy change date inconsistent with decision date')
