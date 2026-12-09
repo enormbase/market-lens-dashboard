@@ -14,6 +14,8 @@
   let snapshot=null;
   let fomcExpiryTimer=null;
   let fomcExpiryKey=null;
+  let bokExpiryTimer=null;
+  let bokExpiryKey=null;
 
   // Refresh the badge once when the 24-hour notice expires.
   function scheduleFomcExpiry(stamp, remainingMs){
@@ -24,6 +26,19 @@
     fomcExpiryTimer=setTimeout(()=>{
       fomcExpiryTimer=null;
       fomcExpiryKey=null;
+      if(typeof renderSectors==='function')renderSectors();
+    },Math.max(1,Math.ceil(remainingMs)+50));
+  }
+
+  // Independent timer: BOK and FOMC notices may coexist.
+  function scheduleBokExpiry(stamp, remainingMs){
+    if(bokExpiryKey===stamp || typeof setTimeout!=='function')return;
+    if(bokExpiryTimer!==null && typeof clearTimeout==='function')
+      clearTimeout(bokExpiryTimer);
+    bokExpiryKey=stamp;
+    bokExpiryTimer=setTimeout(()=>{
+      bokExpiryTimer=null;
+      bokExpiryKey=null;
       if(typeof renderSectors==='function')renderSectors();
     },Math.max(1,Math.ceil(remainingMs)+50));
   }
@@ -73,7 +88,26 @@
     if(newFomcVerified)
       scheduleFomcExpiry(stamp,24*60*60*1000-ageMs);
 
+    // A BOK decision is special ONLY when both the rate source and
+    // the separate policy-decision collector passed the official audit.
+    const bokStatus=snapshot.files['bok_decision.json'];
+    const bokVerified=bokStatus?.audit_ok===true &&
+      bokStatus.collector_outcome==='success';
+    const latestBok=healthy && bokVerified && d.id==='BOK' &&
+      typeof validLatestBokMeeting==='function'
+      ? validLatestBokMeeting() : null;
+    const bokStamp=latestBok?.first_verified_at_utc;
+    const bokStampedAt=typeof bokStamp==='string' &&
+      /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(bokStamp)
+      ? Date.parse(bokStamp) : NaN;
+    const bokAgeMs=Date.now()-bokStampedAt;
+    const newBokVerified=Number.isFinite(bokStampedAt) &&
+      bokAgeMs>=0 && bokAgeMs<24*60*60*1000;
+    if(newBokVerified)
+      scheduleBokExpiry(bokStamp,24*60*60*1000-bokAgeMs);
+
     const label=newFomcVerified?'새 FOMC 결정·발표문 확인 완료':
+      newBokVerified?'새 한국은행 금통위 결정·발표문 확인 완료':
       healthy?'최종 갱신 확인 '+shortDate:
       stale?(meetingPending?'최종 점검 '+shortDate+' · 회의 재확인 중':'최종 점검 '+shortDate+' · 재확인 필요'):
       info.collector_outcome==='failure'?'자료 수집 실패':

@@ -15,7 +15,9 @@
       !/^https:\/\/www\.bok\.or\.kr\/portal\/bbs\/P0000559\/view\.do\?/.test(m.statement_url||''))return false;
    // Never call a manually confirmed old release the *latest* meeting indefinitely.
    const days=(Date.now()-Date.parse(m.date+'T00:00:00+09:00'))/86400000;
-   return days>=-1&&days<=45;
+    // Show the last verified meeting with its actual date; never imply
+   // that a failed collector proves no newer meeting was published.
+   return days>=-1;
  }
  function stepChart(points){
    const cutoff=new Date(Date.parse(points.at(-1).date+'T00:00:00Z')-DETAIL_DAYS[detailPeriod]*86400000).toISOString().slice(0,10);
@@ -87,7 +89,7 @@
    const lastLabel=last?(number(Math.abs(last.change_bp)/100,2)+'%p '+(last.change_bp>0?'인상':'인하')):'변경 이력 확인 중';
    const matching=meeting&&last&&Math.abs(last.change_bp-meeting.change_bp)<.01&&
      Math.abs(Date.parse(last.date+'T00:00:00Z')-Date.parse(meeting.date+'T00:00:00Z'))<6*86400000;
-   const meetingCard=`<div class="fed-event latest"><div class="fed-event-head"><span class="fed-event-label">① 최근 공식 금통위 회의 결과</span><span class="fed-event-date">${meeting?safe(meeting.date):'발표문 확인 대기'}</span></div>
+   const meetingCard=`<div class="fed-event latest"><div class="fed-event-head"><span class="fed-event-label">① 최근 검증된 공식 금통위 회의 결과</span><span class="fed-event-date">${meeting?safe(meeting.date):'발표문 확인 대기'}</span></div>
      <div class="fed-event-main"><strong>${meetingLabel}</strong><span class="fed-event-delta ${meetingColor}">${meeting?bp(meeting.change_bp):'—'}</span></div>
      <p class="fed-event-desc">${meeting?`한국은행 기준금리를 ${number(meeting.before,2)}%에서 ${number(meeting.after,2)}%로 ${meeting.action==='hold'?'유지':'조정'}한 공식 발표입니다. 확인된 발표 시점을 기준으로 하며 이후 회의는 별도 확인이 필요합니다.`:'최근 금통위의 동결·인상·인하 여부는 공식 통화정책방향 발표문에서만 확인합니다. 금리 수치가 같다는 이유만으로 최근 회의를 동결로 판정하지 않습니다.'}</p>
      ${meeting?`<a class="fed-event-link" target="_blank" rel="noopener noreferrer" href="${safe(meeting.statement_url)}">한국은행 공식 발표문 ↗</a>`:`<a class="fed-event-link" target="_blank" rel="noopener noreferrer" href="${POLICY_URL}">한국은행 공식 기준금리 이력 ↗</a>`}</div>`;
@@ -105,11 +107,19 @@
      <div class="detail-chart"><div style="display:flex;justify-content:space-between;gap:8px;padding:5px 12px 7px"><b>한국은행 기준금리 ${detailPeriod} 추이</b><span style="font-size:11px;color:#9cabbc">${connected?'한국은행 ECOS · 공식 관측치':'연동 전'}</span></div>${detailPeriodButtons()}${chart}</div>
      <div class="drawer-section"><h3>이 지표는 무엇인가요?</h3><p>한국은행 금융통화위원회가 통화정책을 위해 결정하는 기준금리입니다. 미국 Fed처럼 상·하한 범위가 아니라 <b>하나의 금리(%)</b>로 표시합니다. 국고채 수익률과는 다른 정책금리입니다.</p></div>
      <div class="drawer-section"><h3>최근 결정과 금리 변경을 구분해 보세요</h3><p>① 최근 공식 발표문은 금리를 인상·인하·동결했는지를 알려줍니다. ② 마지막 실제 변경은 ECOS 금리값이 달라진 시점입니다. ③ 관측일은 ECOS 시계열의 마지막 날짜로, 회의일이나 발표일과 같지 않을 수 있습니다. 정책금리는 변화가 없을 때 차트가 평평한 계단처럼 나타납니다.</p></div>
-     <div class="drawer-section"><h3>데이터 출처 및 기준</h3><p class="source-note">한국은행 ECOS 기준금리(722Y001 / 0101000, 일별)${connected?' · 관측일 '+safe(r.asOf):' · 연동 확인 중'}. <a target="_blank" rel="noopener noreferrer" href="https://ecos.bok.or.kr/">ECOS 원자료 ↗</a> · <a target="_blank" rel="noopener noreferrer" href="${POLICY_URL}">기준금리 변경 이력 ↗</a>. 금통위 회의 발표는 ECOS와 별도로 확인하며, 초기 발표문 자료는 자동 갱신 전의 검증된 기록일 수 있습니다.</p></div>
+     <div class="drawer-section"><h3>데이터 출처 및 기준</h3><p class="source-note">한국은행 ECOS 기준금리(722Y001 / 0101000, 일별)${connected?' · 관측일 '+safe(r.asOf):' · 연동 확인 중'}. <a target="_blank" rel="noopener noreferrer" href="https://ecos.bok.or.kr/">ECOS 원자료 ↗</a> · <a target="_blank" rel="noopener noreferrer" href="${POLICY_URL}">기준금리 변경 이력 ↗</a>. 금통위 발표문은 ECOS와 별도로 자동 검증합니다. 새 발표 검증에 실패하면 마지막으로 검증된 회의 기록을 유지하며, 해당 기록이 현재 발표된 최신 회의임을 보증하지는 않습니다.</p></div>
      <div class="drawer-actions"><button class="primary-btn" ${connected?'':'disabled title="공식 시계열 연동 후 비교 가능"'} onclick="addDetailToCompare('BOK')">＋ 비교차트에 추가</button><button class="secondary-btn" onclick="closeDetail()">목록으로 돌아가기</button></div>`;
    document.getElementById('detail-cover').classList.add('open');document.body.style.overflow='hidden';
    if(connected)installHover(r.points);
  };
+  // Read-only access for the verified 24-hour refresh notice.
+  // The global catalog may be a lexical binding, not window.BY_ID.
+  window.validLatestBokMeeting=function(){
+    const d=(typeof BY_ID!=='undefined' && BY_ID)?BY_ID.BOK:null;
+    if(!d||!d.bokPolicy?.connected||!Number.isFinite(d.value))return null;
+    return validOfficialMeeting(bokConfirmedMeeting,d.value)?bokConfirmedMeeting:null;
+  };
+
  async function load(){
    const d=BY_ID.BOK;
    if(!d)return;

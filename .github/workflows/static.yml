@@ -95,6 +95,15 @@ jobs:
       - name: Warn when BOK base rate refresh fails
         if: ${{ steps.bok_rate.outcome == 'failure' }}
         run: echo '::warning title=BOK base rate refresh failed::Existing verified base rate is retained. Check ECOS connection.'
+      # The decision collector uses the already refreshed official ECOS base-rate JSON.
+      # It refuses new unverified decisions and keeps the last verified JSON on failure.
+      - name: Fetch verified Bank of Korea monetary policy decision
+        id: bok_decision
+        continue-on-error: true
+        run: python3 update_bok_decision.py --apply
+      - name: Warn when BOK decision verification fails
+        if: ${{ steps.bok_decision.outcome == 'failure' }}
+        run: echo '::warning title=BOK decision refresh failed::Keeping last verified announcement; inspect official RSS/ECOS collector logs.'
       - name: Fetch official Korea CD 91-day rate (ECOS 817Y002)
         id: cd91_rate
         continue-on-error: true
@@ -304,6 +313,7 @@ jobs:
         run: |
           git add data/us3m.json data/us2y.json data/us5y.json data/us10y.json data/us30y.json data/fed_target.json data/fomc_decision.json
           if [ -f data/bok_rate.json ]; then git add data/bok_rate.json; fi
+          if [ -f data/bok_decision.json ]; then git add data/bok_decision.json; fi
           if [ -f data/cd91.json ]; then git add data/cd91.json; fi
           if [ -f data/call_kr.json ]; then git add data/call_kr.json; fi
           if [ -f data/sofr.json ]; then git add data/sofr.json; fi
@@ -391,6 +401,7 @@ jobs:
           ML_SOURCE_JP: ${{ steps.jp_curve.outcome }}
           ML_SOURCE_KR: ${{ steps.kr_curve.outcome }}
           ML_SOURCE_BOK: ${{ steps.bok_rate.outcome }}
+          ML_SOURCE_BOK_DECISION: ${{ steps.bok_decision.outcome }}
           ML_SOURCE_CD: ${{ steps.cd91_rate.outcome }}
           ML_SOURCE_CALL: ${{ steps.call_kr_rate.outcome }}
           ML_SOURCE_FED: ${{ steps.fed_target.outcome }}
