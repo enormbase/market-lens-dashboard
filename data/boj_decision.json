@@ -1,0 +1,50 @@
+{
+  "series": "BOJ_MEETING",
+  "country": "JP",
+  "source": "Bank of Japan official MPM calendar and policy statement PDFs; BIS WS_CBPOL D.JP cross-check",
+  "latest_confirmed": {
+    "date": "2026-10-30",
+    "action": "hold",
+    "before": 1.25,
+    "after": 1.25,
+    "change_bp": 0.0,
+    "effective_date": null,
+    "statement_url": "https://www.boj.or.jp/en/mopo/mpmdeci/mpr_2026/k261030a.pdf",
+    "previous_statement_url": "https://www.boj.or.jp/en/mopo/mpmdeci/mpr_2026/k260918a.pdf"
+  },
+  "last_change_decision": {
+    "date": "2026-09-18",
+    "action": "hike",
+    "before": 1.0,
+    "after": 1.25,
+    "change_bp": 25.0,
+    "effective_date": "2026-09-24",
+    "statement_url": "https://www.boj.or.jp/en/mopo/mpmdeci/mpr_2026/k260918a.pdf",
+    "previous_statement_url": "https://www.boj.or.jp/en/mopo/mpmdeci/mpr_2026/k260731a.pdf",
+    "first_bis_observation_date": "2026-09-24"
+  },
+  "next_meeting": "2026-12-18",
+  "next_meeting_start": "2026-12-17",
+  "calendar_url": "https://www.boj.or.jp/en/mopo/mpmsche_minu/index.htm",
+  "archive_url": "https://www.boj.or.jp/en/mopo/mpmsche_minu/past.htm",
+  "latest_opinions": {
+    "meeting_date": "2026-10-30",
+    "release_date": "2026-11-10",
+    "url": "https://www.boj.or.jp/en/mopo/mpmsche_minu/opinion_2026/opi261030.pdf"
+  },
+  "next_opinions": {
+    "meeting_date": "2026-12-18",
+    "release_date": "2026-12-28",
+    "url": null
+  },
+  "latest_minutes": {
+    "meeting_date": "2026-09-18",
+    "release_date": "2026-11-05",
+    "url": "https://www.boj.or.jp/en/mopo/mpmsche_minu/minu_2026/g260918.pdf"
+  },
+  "next_minutes": {
+    "meeting_date": "2026-10-30",
+    "release_date": "2026-12-23",
+    "url": null
+  }
+}

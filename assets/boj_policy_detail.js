@@ -1,33 +1,63 @@
-/* Market Lens V4.18.1 — BOJ policy decision UI.
+/* Market Lens V4.30.4 — BOJ policy decision UI.
  * The current rate comes ONLY from validated BIS BOJ_POLICY data (V4.18).
  * The separate meeting record below is verified against BOJ source PDFs.
  * Never infer a meeting 'hold' from consecutive daily BIS rates.
- * Strictly stop calling the 2026-10-30 meeting latest after the next MPM.
+ * Stop calling the prior meeting latest after the next scheduled MPM.
  */
 (() => {
   'use strict';
-  const STATEMENT_URL='https://www.boj.or.jp/en/mopo/mpmdeci/mpr_2026/k261030a.pdf';
-  const CHANGE_URL='https://www.boj.or.jp/en/mopo/mpmdeci/mpr_2026/k260918a.pdf';
-  const ARCHIVE_URL='https://www.boj.or.jp/en/mopo/mpmdeci/state_2026/index.htm';
-  const OPINIONS_URL='https://www.boj.or.jp/en/mopo/mpmsche_minu/opinion_2026/index.htm';
-  const MINUTES_URL='https://www.boj.or.jp/en/mopo/mpmsche_minu/minu_2026/index.htm';
+  // ML_V4304_BOJ_DECISION: policy statement evidence independent of BIS observations.
+  const CALENDAR_URL='https://www.boj.or.jp/en/mopo/mpmsche_minu/index.htm';
+  const ARCHIVE_URL='https://www.boj.or.jp/en/mopo/mpmsche_minu/past.htm';
   const BIS_URL='https://data.bis.org/topics/CBPOL/BIS%2CWS_CBPOL%2C1.0/D.JP';
-  // 2026-10-30 statement: hold at 1.25%, BOJ vote 8–1.
-  // 2026-09-18 guideline: hike from 1.00% to 1.25%, effective 2026-09-24.
-  const MEETING={date:'2026-10-30',action:'hold',before:1.25,after:1.25,changeBp:0,
-                 nextMpmFinalDay:'2026-12-18'};
+  let decision=null;
   const sourceLink=(url,label)=>`<a class="fed-event-link" target="_blank" rel="noopener noreferrer" href="${url}">${label} ↗</a>`;
   const jstDay=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Tokyo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
-  function verifiedRecentMeeting(d){
-    return !!(d?.real&&Array.isArray(d.series)&&Number.isFinite(d.value)&&
-              Math.abs(d.value-MEETING.after)<0.001&&
-              d.asOf>=MEETING.date&&jstDay()<MEETING.nextMpmFinalDay);
+  const exactDate=s=>typeof s==='string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && Number.isFinite(Date.parse(s)) && new Date(s).toISOString().slice(0,10)===s;
+  const same=(a,b)=>typeof a==='number'&&typeof b==='number'&&Number.isFinite(a)&&Number.isFinite(b)&&Math.abs(a-b)<.001;
+  const days=(a,b)=>(Date.parse(b)-Date.parse(a))/86400000;
+  const patterns={statement:/^https:\/\/www\.boj\.or\.jp\/en\/mopo\/mpmdeci\/mpr_(20\d{2})\/k(\d{6})[a-z]\.pdf$/,opinions:/^https:\/\/www\.boj\.or\.jp\/en\/mopo\/mpmsche_minu\/opinion_(20\d{2})\/opi(\d{6})\.pdf$/,minutes:/^https:\/\/www\.boj\.or\.jp\/en\/mopo\/mpmsche_minu\/minu_(20\d{2})\/g(\d{6})\.pdf$/};
+  function pdfDate(url,kind){
+    const u=typeof url==='string'&&url.match(patterns[kind]);
+    if(!u)return null;
+    const d='20'+u[2].slice(0,2)+'-'+u[2].slice(2,4)+'-'+u[2].slice(4,6);
+    return exactDate(d)&&d.slice(0,4)===u[1]?d:null;
   }
+  function validMeeting(m){
+    if(!m||!exactDate(m.date)||m.date>jstDay()||pdfDate(m.statement_url,'statement')!==m.date)return false;
+    const prev=pdfDate(m.previous_statement_url,'statement');
+    if(!prev||prev>=m.date||![m.before,m.after,m.change_bp].every(Number.isFinite)||[m.before,m.after].some(v=>v< -5||v>20)||Math.abs(m.change_bp)>200||!same((m.after-m.before)*100,m.change_bp))return false;
+    if(m.action==='hold')return same(m.change_bp,0)&&m.effective_date===null;
+    return (m.action==='hike'&&m.change_bp>0||m.action==='cut'&&m.change_bp<0)&&exactDate(m.effective_date)&&m.effective_date>=m.date&&m.effective_date<=jstDay()&&days(m.date,m.effective_date)<=30;
+  }
+  function validDoc(doc,kind,published){
+    if(!doc||!exactDate(doc.meeting_date)||!exactDate(doc.release_date)||doc.release_date<doc.meeting_date)return false;
+    return published?doc.release_date<=jstDay()&&pdfDate(doc.url,kind)===doc.meeting_date:doc.url===null;
+  }
+  function matchesLast(d,c){
+    const actual=lastChange(d?.series);
+    return validMeeting(c)&&c.action!=='hold'&&!!actual&&exactDate(c.first_bis_observation_date)&&c.first_bis_observation_date===actual.date&&c.effective_date<=actual.date&&days(c.effective_date,actual.date)<=7&&same(c.before,actual.before)&&same(c.after,actual.after)&&same(c.change_bp,actual.changeBp);
+  }
+  function validLatest(d){
+    const m=decision?.latest_confirmed,c=decision?.last_change_decision;
+    if(!d?.real||!Array.isArray(d.series)||!validMeeting(m)||!matchesLast(d,c)||c.date>m.date||!same(c.after,m.after)||!same(d.value,m.after)||d.asOf<m.date||!exactDate(decision.next_meeting)||decision.next_meeting<=m.date||jstDay()>=decision.next_meeting)return null;
+    if(m.action==='hold'?c.first_bis_observation_date>=m.date:m.date!==c.date||m.effective_date!==c.effective_date||!same(m.before,c.before)||!same(m.change_bp,c.change_bp))return null;
+    return m;
+  }
+  window.validLatestBojMeeting=()=>validLatest(BY_ID.BOJ);
+  const actionLabel=m=>({hold:'동결',hike:'인상',cut:'인하'}[m.action]);
+  const colorFor=m=>m.action==='hike'?'price-up':m.action==='cut'?'price-down':'price-flat';
   window.bojListStatus=function(d){
     if(!d?.real)return {c:'price-flat',text:'연동 대기',note:'BIS 공식 정책금리 시계열 연동 전'};
-    if(verifiedRecentMeeting(d))return {c:'price-flat',text:'동결',note:'BOJ 2026-10-30 공식 성명문 확인 · 목표 1.25%'};
+    const m=validLatest(d);
+    if(m)return {c:colorFor(m),text:actionLabel(m),note:'BOJ '+m.date+' 공식 성명문 확인 · 목표 '+number(m.after,2)+'%'};
     return {c:'price-flat',text:'회의 확인 중',note:'새 BOJ 통화정책회의 결과 확인 전에는 동결 여부를 추정하지 않습니다.'};
   };
+  function documentSummary(kind,label){
+    const doc=decision?.['latest_'+kind], next=decision?.['next_'+kind];
+    const published=validDoc(doc,kind,true), upcoming=validDoc(next,kind,false);
+    return `<p class="fed-event-desc"><strong>${label}</strong> · ${published?'대상 회의 '+doc.meeting_date+' / 공개 '+doc.release_date+' · '+sourceLink(doc.url,'공식 PDF'):'공개 자료 확인 중'}${upcoming?' · 다음 공개'+(next.release_date>=jstDay()?' 예정 ':' 재확인 중 ')+next.release_date+' (대상 회의 '+next.meeting_date+')':''}</p>`;
+  }
   window.bojSparkSVG=function(points){
     if(!Array.isArray(points)||points.length<2)return '';
     const last=points.at(-1).date;
@@ -122,23 +152,24 @@
     const connected=!!(d?.real&&d.asOf&&Array.isArray(d.series)&&d.series.length>2&&
       d.series.at(-1).date===d.asOf&&Math.abs(d.series.at(-1).value-d.value)<1e-7);
     const current=connected?d.value:null;
-    const confirmed=connected&&verifiedRecentMeeting(d);
+    const m=connected?validLatest(d):null;
+    const saved=validMeeting(decision?.latest_confirmed)?decision.latest_confirmed:null;
+    const c=decision?.last_change_decision;
     const change=connected?lastChange(d.series):null;
     const changeColor=change?(change.changeBp>0?'price-up':'price-down'):'price-flat';
     const changeLabel=change?(number(Math.abs(change.changeBp)/100,2)+'%p '+(change.changeBp>0?'인상':'인하')):'공식 변경 이력 확인 중';
     const signedBp=n=>(n>0?'+':'')+number(n,1)+'bp';
-    const matchingSept=!!(change&&change.date>='2026-09-18'&&change.date<='2026-09-30'&&
-      Math.abs(change.before-1.0)<0.001&&Math.abs(change.after-1.25)<0.001);
-    const meetingCard=`<div class="fed-event latest"><div class="fed-event-head"><span class="fed-event-label">① 최근 공식 금융정책결정회의 결과</span><span class="fed-event-date">${confirmed?'2026-10-30':'최근 확인된 기록: 2026-10-30'}</span></div>`+
-      `<div class="fed-event-main"><strong>${confirmed?'금리 동결':'최신 회의 결과 확인 중'}</strong><span class="fed-event-delta price-flat">${confirmed?'0.0bp':'—'}</span></div>`+
-      `<p class="fed-event-desc">${confirmed?'BOJ 금융정책결정회의에서 무담보 익일물 콜금리가 약 1.25%를 유지하도록 결정했습니다. 이는 BOJ의 발표문에 근거한 회의 결정이며, BIS의 일별 관측치로 추정한 결과가 아닙니다.':'2026년 10월 30일 성명문을 마지막으로 직접 확인했습니다. 이후 회의가 열렸거나 금리 시계열과 불일치해 최신 동결·인상·인하 여부를 확인 중입니다.'}</p>`+
-      `${sourceLink(STATEMENT_URL,'2026-10-30 BOJ 공식 성명문')}`+
-      `</div>`;
+    const matchingChange=connected&&matchesLast(d,c);
+    const next=exactDate(decision?.next_meeting)&&exactDate(decision?.next_meeting_start)&&decision.next_meeting_start<=decision.next_meeting&&decision.next_meeting>jstDay()?decision.next_meeting:null;
+    const meetingCard=`<div class="fed-event latest"><div class="fed-event-head"><span class="fed-event-label">① 최근 공식 금융정책결정회의 결과</span><span class="fed-event-date">${m?m.date:saved?'최근 확인된 기록: '+saved.date:'확인 중'}</span></div>`+
+      `<div class="fed-event-main"><strong>${m?'금리 '+actionLabel(m):'최신 회의 결과 확인 중'}</strong><span class="fed-event-delta ${m?colorFor(m):'price-flat'}">${m?signedBp(m.change_bp):'—'}</span></div>`+
+      `<p class="fed-event-desc">${m?number(m.before,2)+'% → '+number(m.after,2)+'% · '+(m.action==='hold'?'공식 성명문으로 확인된 동결 결정입니다.':'공식 적용일 '+m.effective_date+' · BIS 정책금리와 교차검증 완료.'):'최신 공식 성명문과 BIS 정책금리 일치 여부를 확인하고 있습니다. 금리 유지 자체로 동결을 추정하지 않습니다.'}</p>`+
+      `${saved?sourceLink(saved.statement_url,saved.date+' BOJ 공식 성명문'):''}`+
+      `<p class="fed-event-desc">다음 회의 예정일: ${next?decision.next_meeting_start+' ~ '+next:'확인 중'} · ${sourceLink(CALENDAR_URL,'BOJ 공식 일정')}</p></div>`;
     const lastCard=`<div class="fed-event"><div class="fed-event-head"><span class="fed-event-label">② 마지막으로 실제 정책금리가 바뀐 때</span><span class="fed-event-date">${change?'최초 변경 관측 '+safe(change.date):'확인 중'}</span></div>`+
       `<div class="fed-event-main"><strong>${changeLabel}</strong><span class="fed-event-delta ${changeColor}">${change?signedBp(change.changeBp):'—'}</span></div>`+
-      `<p class="fed-event-desc">${change?number(change.before,2)+'% → '+number(change.after,2)+'% · BIS 정책금리 시계열상 금리가 처음 달라진 관측일입니다. 실제 회의 결정일과 적용일은 다를 수 있습니다.':'BIS 공식 금리 시계열의 변경 이력을 확인하고 있습니다.'}</p>`+
-      `${matchingSept?sourceLink(CHANGE_URL,'2026-09-18 BOJ 인상 결정문 (9월 24일 적용)'):sourceLink(ARCHIVE_URL,'BOJ 과거 공식 정책 발표 모음')}`+
-      `</div>`;
+      `<p class="fed-event-desc">${change?number(change.before,2)+'% → '+number(change.after,2)+'% · '+(matchingChange?'공식 결정일 '+c.date+' · 공식 적용일 '+c.effective_date+' · ':'')+'BIS 정책금리 시계열의 최초 변경 관측일은 회의 결정일·적용일과 다를 수 있습니다.':'BIS 공식 금리 시계열의 변경 이력을 확인하고 있습니다.'}</p>`+
+      `${matchingChange?sourceLink(c.statement_url,c.date+' BOJ 공식 '+actionLabel(c)+' 결정문'):sourceLink(ARCHIVE_URL,'BOJ 과거 공식 정책 발표 모음')}</div>`;
     const p=connected?shownPeriod(d.series):[];
     document.getElementById('detail-drawer').innerHTML=`<div class="drawer-top"><span class="drawer-label">${safe(d.cat)} / 일본</span><button class="drawer-close" onclick="closeDetail()">×</button></div>`+
       `<h1 class="drawer-title">일본은행 BOJ 정책금리</h1>`+
@@ -148,12 +179,22 @@
       `<div class="fed-asof"><span>③ 공식 정책금리 데이터 관측일</span><b>${connected?safe(d.asOf):'연동 확인 중'}</b></div>`+
       `<div class="detail-chart"><div style="display:flex;justify-content:space-between;gap:8px;padding:5px 12px 7px"><b>BOJ 정책금리 ${detailPeriod} 추이</b><span style="font-size:11px;color:#9cabbc">BIS · BOJ 보고 정책금리</span></div>${detailPeriodButtons()}${connected?stepChart(p):'<div class="empty" style="padding:35px 12px">공식 시계열 연결을 확인 중입니다. 시연 차트를 표시하지 않습니다.</div>'}</div>`+
       `<div class="drawer-section"><h3>이 지표는 무엇인가요?</h3><p>일본은행이 금융정책결정회의에서 정하는 단기 정책금리 목표입니다. 미국 Fed의 목표범위가 아닌 단일 금리(%)로 표시합니다. TONA는 시장에서 실제 거래된 무담보 익일물 콜금리이므로 구분해서 봐야 합니다.</p></div>`+
-      `<div class="drawer-section"><h3>성명문과 의견·회의록의 차이</h3><p>성명문은 회의의 정책 결정을 발표하는 문서입니다. 주요 의견(Summary of Opinions)은 위원들 견해를 나중에 공개하며, 회의록(Minutes)은 별도 일정에 따라 더 늦게 발표됩니다. <a href="${OPINIONS_URL}" target="_blank" rel="noopener noreferrer">BOJ 주요 의견 ↗</a> · <a href="${MINUTES_URL}" target="_blank" rel="noopener noreferrer">BOJ 회의록 ↗</a></p></div>`+
-      `<div class="drawer-section"><h3>회의 결과·변경 이력·관측일</h3><p>①은 확인된 BOJ 성명문에 따른 회의 결과, ②는 BIS 금리 시계열에서 마지막으로 값이 달라진 관측일, ③은 최신 일별 시계열의 관측일입니다. 세 날짜는 다를 수 있습니다. 2026년 12월 18일 회의 이후에는 새 성명문이 별도로 검증될 때까지 이전 회의를 최신이라고 표시하지 않습니다.</p></div>`+
+      `<div class="drawer-section"><h3>성명문과 의견·회의록의 차이</h3><p>성명문은 회의의 정책 결정을 발표하는 문서입니다. 주요 의견(Summary of Opinions)은 위원들 견해를 나중에 공개하며, 회의록(Minutes)은 별도 일정에 따라 더 늦게 발표됩니다. </p>${documentSummary('opinions','최신 주요 의견 요약')}${documentSummary('minutes','최신 회의 의사록')}</div>`+
+      `<div class="drawer-section"><h3>회의 결과·변경 이력·관측일</h3><p>①은 확인된 BOJ 성명문에 따른 회의 결과, ②는 BIS 금리 시계열에서 마지막으로 값이 달라진 관측일, ③은 최신 일별 시계열의 관측일입니다. 세 날짜는 다를 수 있습니다. 다음 공식 회의 예정일에 도달하면 새 성명문이 별도로 검증될 때까지 이전 회의를 최신이라고 표시하지 않습니다.</p></div>`+
       `<div class="drawer-section"><h3>공식 출처</h3><p class="source-note">BOJ 정책결정 발표: ${sourceLink(ARCHIVE_URL,'BOJ 금융정책 성명문 목록')} · 정책금리 수치: ${sourceLink(BIS_URL,'BIS WS_CBPOL D.JP')} ${connected?' · 관측일 '+safe(d.asOf):''}. BOJ 회의 결과를 일별 시계열만으로 판정하지 않습니다.</p></div>`+
       `<div class="drawer-actions"><button class="primary-btn" ${connected?'':'disabled title="공식 시계열 연결 후 비교 가능"'} onclick="addDetailToCompare('BOJ')">＋ 비교차트에 추가</button><button class="secondary-btn" onclick="closeDetail()">목록으로 돌아가기</button></div>`;
     document.getElementById('detail-cover').classList.add('open');
     document.body.style.overflow='hidden';
     if(connected&&p.length>1)hoverChart(p);
   };
+  // Decision retrieval is independent of the existing BIS loader.
+  fetch('data/boj_decision.json?ts='+Date.now(),{cache:'no-store'})
+    .then(r=>{if(!r.ok)throw Error('BOJ decision HTTP '+r.status);return r.json();})
+    .then(j=>{
+      if(j?.series!=='BOJ_MEETING'||j.country!=='JP'||j.calendar_url!==CALENDAR_URL||j.archive_url!==ARCHIVE_URL||!validMeeting(j.latest_confirmed)||!validMeeting(j.last_change_decision)||!exactDate(j.next_meeting)||!exactDate(j.next_meeting_start)||j.next_meeting_start<=j.latest_confirmed.date||j.next_meeting_start>j.next_meeting)throw Error('Invalid BOJ decision JSON');
+      decision=j;
+      if(typeof renderSectors==='function')renderSectors();
+      if(typeof renderHome==='function')renderHome();
+      if(typeof detailId!=='undefined'&&detailId==='BOJ'&&document.getElementById('detail-cover')?.classList.contains('open')&&typeof openDetail==='function')openDetail('BOJ');
+    }).catch(err=>console.warn('[Market Lens] BOJ decision pending:',err.message||err));
 })();

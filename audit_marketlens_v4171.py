@@ -21,7 +21,7 @@ DATE_KEYS = ("date", "observation_date", "observationDate", "time", "timestamp",
 VALUE_KEYS = ("value", "rate", "y", "VALUE", "value_percent", "yield")
 DAILY_PREFIXES = ('bund10', 'estr', "cd91", "call_kr", "effr", "sofr", "tona", "us3m", "us2y", "us5y", "us10y", "us30y")
 CURVE_NAMES = {"curve_kr.json", "curve_us.json", "curve_jp.json"}
-DECISION_NAMES = {"bok_decision.json", "fomc_decision.json", "ecb_decision.json"}
+DECISION_NAMES = {"bok_decision.json", "fomc_decision.json", "ecb_decision.json", "boj_decision.json"}
 
 
 def parse_day(raw):
@@ -587,6 +587,83 @@ def check_ecb_decision(data, out, data_dir):
     out['notes'].append('Stored evidence only; upstream authenticity/freshness checked by separate collector')
 
 
+# ML_V4304_BOJ_DECISION — stored evidence, document chronology and BIS cross-check.
+def check_boj_decision(data,out,data_dir):
+    errors,warnings=out['errors'],out['warnings']; today=out['today']
+    if not isinstance(data,dict) or data.get('series')!='BOJ_MEETING' or data.get('country')!='JP':
+        errors.append('BOJ decision identity invalid');return
+    if data.get('calendar_url')!='https://www.boj.or.jp/en/mopo/mpmsche_minu/index.htm' or data.get('archive_url')!='https://www.boj.or.jp/en/mopo/mpmsche_minu/past.htm':
+        errors.append('BOJ calendar/archive URL invalid')
+    def day(s):
+        d=parse_day(s)
+        return d if isinstance(s,str) and d and str(d)==s else None
+    patterns={'statement':r'/en/mopo/mpmdeci/mpr_(20\d{2})/k(\d{6})[a-z]\.pdf','opinions':r'/en/mopo/mpmsche_minu/opinion_(20\d{2})/opi(\d{6})\.pdf','minutes':r'/en/mopo/mpmsche_minu/minu_(20\d{2})/g(\d{6})\.pdf'}
+    def pdf_day(url,kind):
+        p=re.fullmatch(r'https://www\.boj\.or\.jp'+patterns[kind],str(url))
+        if not p:return None
+        try:d=datetime.strptime('20'+p[2],'%Y%m%d').date()
+        except ValueError:return None
+        return d if str(d.year)==p[1] else None
+    def meeting(m,label):
+        if not isinstance(m,dict):errors.append(label+' missing');return False
+        d=day(m.get('date')); eff=day(m.get('effective_date')); a=m.get('action')
+        b,c,bp=(finite(m.get(k)) for k in ('before','after','change_bp'))
+        prev=pdf_day(m.get('previous_statement_url'),'statement')
+        ok=bool(d and d<=today and pdf_day(m.get('statement_url'),'statement')==d and prev and prev<d and None not in (b,c,bp))
+        if ok:
+            ok=all(isinstance(m[k],(int,float)) and not isinstance(m[k],bool) for k in ('before','after','change_bp')) and -5<=b<=20 and -5<=c<=20 and abs(bp)<=200 and abs((c-b)*100-bp)<.001 and ((a=='hold' and abs(bp)<.001 and 'effective_date' in m and m['effective_date'] is None) or (a in ('hike','cut') and (bp>0 if a=='hike' else bp<0) and eff and d<=eff<=today and (eff-d).days<=30))
+        if 'first_verified_at_utc' in m:
+            try:
+                t=datetime.strptime(m['first_verified_at_utc'],'%Y-%m-%dT%H:%M:%SZ').replace(tzinfo=timezone.utc)
+                if not d or t.date()<d-timedelta(days=1) or t>datetime.now(timezone.utc)+timedelta(minutes=5):ok=False
+            except (ValueError,TypeError):ok=False
+        if not ok:errors.append(label+' invalid date/action/rate/official URL/timestamp')
+        return bool(ok)
+    m,c=data.get('latest_confirmed'),data.get('last_change_decision')
+    if not (meeting(m,'BOJ latest_confirmed') & meeting(c,'BOJ last_change_decision')):return
+    md,cd,eff,obs,nxt,start=(day(v) for v in (m['date'],c['date'],c['effective_date'],c.get('first_bis_observation_date'),data.get('next_meeting'),data.get('next_meeting_start')))
+    if c['action']=='hold' or cd>md or not obs or not eff or not eff<=obs<=today or (obs-eff).days>7 or not nxt or not start or not md<start<=nxt or abs(m['after']-c['after'])>.001:
+        errors.append('BOJ decision/effective/observation/next meeting chronology inconsistent');return
+    if m['action']=='hold':
+        if obs>=md:errors.append('BOJ hold precedes or coincides with last change observation')
+    elif any(m[k]!=c[k] for k in ('date','action','before','after','change_bp','effective_date','statement_url','previous_statement_url')):
+        errors.append('BOJ latest change differs from last change decision')
+    if nxt<=today:warnings.append('BOJ scheduled meeting reached: latest statement requires reconfirmation')
+    for kind in ('opinions','minutes'):
+        doc=data.get('latest_'+kind); pending=data.get('next_'+kind)
+        if not isinstance(doc,dict):errors.append('BOJ latest '+kind+' missing');continue
+        dm,dr=day(doc.get('meeting_date')),day(doc.get('release_date'))
+        if not dm or not dr or not dm<=dr<=today or dm>md or pdf_day(doc.get('url'),kind)!=dm:
+            errors.append('BOJ latest '+kind+' invalid date or official PDF URL');continue
+        if pending is not None:
+            if not isinstance(pending,dict):errors.append('BOJ next '+kind+' invalid');continue
+            pm,pr=day(pending.get('meeting_date')),day(pending.get('release_date'))
+            if not pm or not pr or not dm<pm<=pr or pr<=dr or 'url' not in pending or pending['url'] is not None:
+                errors.append('BOJ next '+kind+' invalid schedule or unpublished URL')
+            elif pr<today:warnings.append('BOJ '+kind+' scheduled publication passed: verify link')
+        out['notes'].append(f'BOJ {kind}: meeting {dm}, published {dr}')
+    try:
+        policy=json.loads((data_dir/'boj_policy.json').read_text(encoding='utf-8-sig'))
+        if policy.get('series')!='BOJ_POLICY' or policy.get('country')!='JP':raise ValueError('BIS identity')
+        rows=policy['points']; dates=[day(p['date']) for p in rows]; vals=[finite(p['value']) for p in rows]
+        if not rows or None in dates or None in vals or dates!=sorted(set(dates)) or dates[-1]>today or policy.get('as_of')!=str(dates[-1]):raise ValueError('BIS chronology or rates invalid')
+        changes=[i for i in range(1,len(rows)) if abs(vals[i]-vals[i-1])>=.001]
+        matches=[i for i in changes if dates[i]==obs]
+        if len(matches)!=1:errors.append('BOJ last change observation absent in BIS')
+        else:
+            i=matches[0]
+            if not dates[i-1]<eff<=dates[i] or abs(vals[i-1]-c['before'])>=.001 or abs(vals[i]-c['after'])>=.001:errors.append('BOJ historical change does not match BIS')
+            elif changes[-1]!=i or abs(vals[-1]-m['after'])>=.001:warnings.append('BIS newer than saved BOJ decision: latest meeting pending')
+        if dates[-1]<md:warnings.append('BIS observation precedes BOJ meeting: reconfirmation needed')
+        if m['action']=='hold':
+            at=[v for d,v in zip(dates,vals) if d<=md]
+            if not at or abs(at[-1]-m['after'])>=.001:errors.append('BOJ hold does not match historical BIS')
+    except (OSError,ValueError,TypeError,KeyError,IndexError) as exc:
+        errors.append('BOJ BIS cross-check failed: '+str(exc)[:100])
+    out['notes'].append(f"BOJ verified meeting {m['date']} / {m['action']} / {m['after']}%; last change {c['date']} (effective {eff}, BIS {obs}); next {start} ~ {nxt}")
+    out['notes'].append('Stored evidence only; upstream authenticity/freshness checked by separate collector')
+
+
 def check_estr(data, out, max_age):
     # ECB €STR time-index means the underlying transaction date, not publication day.
     if not isinstance(data, dict) or data.get('series') != 'ESTR' or data.get('country') != 'EA' or data.get('series_key') != 'EST.B.EU000A2X2A25.WT':
@@ -730,6 +807,8 @@ def check_file(path, today, max_age):
         check_fomc_decision(data, out)
     elif name == "rba_decision.json":
         check_rba_decision(data, out, path.parent)
+    elif name == 'boj_decision.json':
+        check_boj_decision(data, out, path.parent)
     elif name == 'ecb_decision.json':
         check_ecb_decision(data, out, path.parent)
     elif name == 'ecb_dfr.json':

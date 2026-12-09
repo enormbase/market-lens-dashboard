@@ -163,6 +163,22 @@ jobs:
       - name: Warn when BIS BOJ policy refresh fails
         if: ${{ steps.boj_policy.outcome == 'failure' }}
         run: echo '::warning title=Japan policy-rate collection failed::Retain previous verified BOJ policy JSON; check BIS API.'
+      # ML_V4304_BOJ_DECISION: isolate PDF dependency and verify after BIS collection.
+      - name: Fetch verified BOJ monetary policy decision and documents
+        id: boj_decision
+        continue-on-error: true
+        run: |
+          if [ "${{ steps.boj_policy.outcome }}" != "success" ]; then
+            echo 'BOJ decision verification deferred: BIS collector failed.'
+            exit 1
+          fi
+          set -e
+          python3 -m venv "$RUNNER_TEMP/ml_boj_pdf_venv"
+          "$RUNNER_TEMP/ml_boj_pdf_venv/bin/python" -m pip install pypdf==6.21.4
+          "$RUNNER_TEMP/ml_boj_pdf_venv/bin/python" update_boj_decision.py --apply
+      - name: Warn when BOJ decision verification fails
+        if: ${{ steps.boj_decision.outcome == 'failure' }}
+        run: echo '::warning title=BOJ decision refresh pending::Keeping last verified decision; check official calendar, PDF parser and BIS observation.'
       - name: Fetch official Australia RBA Cash Rate Target (effective dates)
         id: rba_policy
         continue-on-error: true
@@ -333,6 +349,7 @@ jobs:
            if [ -f data/effr.json ]; then git add data/effr.json; fi
            if [ -f data/tona.json ]; then git add data/tona.json; fi
           if [ -f data/boj_policy.json ]; then git add data/boj_policy.json; fi
+          git add -- data/boj_decision.json
           if [ -f data/rba_policy.json ]; then git add data/rba_policy.json; fi
           if [ -f data/ecb_dfr.json ]; then git add data/ecb_dfr.json; fi
           git add -- data/ecb_decision.json
@@ -367,6 +384,7 @@ jobs:
            if [ -f data/cd91.json ]; then cp data/cd91.json _site/data/; fi
            if [ -f data/call_kr.json ]; then cp data/call_kr.json _site/data/; fi
           if [ -f data/boj_policy.json ]; then cp data/boj_policy.json _site/data/; fi
+          cp data/boj_decision.json _site/data/ && test -s _site/data/boj_decision.json && python3 -m json.tool _site/data/boj_decision.json > /dev/null
           if [ -f data/rba_policy.json ]; then cp data/rba_policy.json _site/data/; fi
           if [ -f data/ecb_dfr.json ]; then cp data/ecb_dfr.json _site/data/; fi
           cp data/ecb_decision.json _site/data/ && test -s _site/data/ecb_decision.json && python3 -m json.tool _site/data/ecb_decision.json > /dev/null
@@ -425,6 +443,7 @@ jobs:
           ML_SOURCE_EFFR: ${{ steps.effr_rate.outcome }}
           ML_SOURCE_TONA: ${{ steps.tona_rate.outcome }}
           ML_SOURCE_BOJ: ${{ steps.boj_policy.outcome }}
+          ML_SOURCE_BOJ_DECISION: ${{ steps.boj_decision.outcome }}
           ML_SOURCE_RBA: ${{ steps.rba_policy.outcome }}
           ML_SOURCE_ECB: ${{ steps.ecb_dfr.outcome }}
           ML_SOURCE_ECB_DECISION: ${{ steps.ecb_decision.outcome }}

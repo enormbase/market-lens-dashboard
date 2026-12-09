@@ -19,6 +19,9 @@
   // ML_V4303_ECB_DECISION: independent expiry timer.
   let ecbExpiryTimer=null;
   let ecbExpiryKey=null;
+  // ML_V4304_BOJ_DECISION: independent expiry timer.
+  let bojExpiryTimer=null;
+  let bojExpiryKey=null;
 
   // Refresh the badge once when the 24-hour notice expires.
   function scheduleFomcExpiry(stamp, remainingMs){
@@ -54,6 +57,18 @@
     ecbExpiryTimer=setTimeout(()=>{
       ecbExpiryTimer=null;
       ecbExpiryKey=null;
+      if(typeof renderSectors==='function')renderSectors();
+    },Math.max(1,Math.ceil(remainingMs)+50));
+  }
+
+  function scheduleBojExpiry(stamp, remainingMs){
+    if(bojExpiryKey===stamp || typeof setTimeout!=='function')return;
+    if(bojExpiryTimer!==null && typeof clearTimeout==='function')
+      clearTimeout(bojExpiryTimer);
+    bojExpiryKey=stamp;
+    bojExpiryTimer=setTimeout(()=>{
+      bojExpiryTimer=null;
+      bojExpiryKey=null;
       if(typeof renderSectors==='function')renderSectors();
     },Math.max(1,Math.ceil(remainingMs)+50));
   }
@@ -137,9 +152,26 @@
     if(newEcbVerified)
       scheduleEcbExpiry(ecbStamp,24*60*60*1000-ecbAgeMs);
 
+    const bojStatus=snapshot.files['boj_decision.json'];
+    const bojVerified=bojStatus?.audit_ok===true &&
+      bojStatus.collector_outcome==='success';
+    const latestBoj=healthy && bojVerified && d.id==='BOJ' &&
+      typeof validLatestBojMeeting==='function'
+      ? validLatestBojMeeting() : null;
+    const bojStamp=latestBoj?.first_verified_at_utc;
+    const bojStampedAt=typeof bojStamp==='string' &&
+      /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(bojStamp)
+      ? Date.parse(bojStamp) : NaN;
+    const bojAgeMs=Date.now()-bojStampedAt;
+    const newBojVerified=Number.isFinite(bojStampedAt) &&
+      bojAgeMs>=0 && bojAgeMs<24*60*60*1000;
+    if(newBojVerified)
+      scheduleBojExpiry(bojStamp,24*60*60*1000-bojAgeMs);
+
     const label=newFomcVerified?'새 FOMC 결정·발표문 확인 완료':
       newBokVerified?'새 한국은행 금통위 결정·발표문 확인 완료':
       newEcbVerified?'새 ECB 결정·발표문 확인 완료':
+      newBojVerified?'새 BOJ 결정·발표문 확인 완료':
       healthy?'최종 갱신 확인 '+shortDate:
       stale?(meetingPending?'최종 점검 '+shortDate+' · 회의 재확인 중':'최종 점검 '+shortDate+' · 재확인 필요'):
       info.collector_outcome==='failure'?'자료 수집 실패':
