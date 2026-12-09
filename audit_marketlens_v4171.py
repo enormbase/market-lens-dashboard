@@ -21,7 +21,7 @@ DATE_KEYS = ("date", "observation_date", "observationDate", "time", "timestamp",
 VALUE_KEYS = ("value", "rate", "y", "VALUE", "value_percent", "yield")
 DAILY_PREFIXES = ('bund10', 'estr', "cd91", "call_kr", "effr", "sofr", "tona", "us3m", "us2y", "us5y", "us10y", "us30y")
 CURVE_NAMES = {"curve_kr.json", "curve_us.json", "curve_jp.json"}
-DECISION_NAMES = {"bok_decision.json", "fomc_decision.json"}
+DECISION_NAMES = {"bok_decision.json", "fomc_decision.json", "ecb_decision.json"}
 
 
 def parse_day(raw):
@@ -532,6 +532,61 @@ def check_ecb_dfr(data, out):
     out['notes'].append('This audit validates stored data structure, not upstream announcement freshness')
 
 
+# ML_V4303_ECB_DECISION — stored evidence and effective-date cross-check.
+def check_ecb_decision(data, out, data_dir):
+    errors=out['errors']; warnings=out['warnings']
+    if not isinstance(data,dict) or data.get('series')!='ECB_MEETING' or data.get('country')!='EA':
+        errors.append('ECB decision identity invalid'); return
+    if data.get('calendar_url')!='https://www.ecb.europa.eu/press/calendars/mgcgc/html/index.en.html':
+        errors.append('ECB calendar URL invalid')
+    def day(raw):
+        d=parse_day(raw)
+        return d if isinstance(raw,str) and d and str(d)==raw else None
+    def meeting(m,label):
+        if not isinstance(m,dict): errors.append(label+' missing'); return False
+        d=day(m.get('date')); eff=day(m.get('effective_date')); a=m.get('action')
+        b,c,bp=(finite(m.get(k)) for k in ('before','after','change_bp'))
+        u=re.fullmatch(r'https://www\.ecb\.europa\.eu/press/pr/date/(20\d{2})/html/ecb\.mp(\d{6})~[a-f0-9]+\.en\.html',str(m.get('statement_url','')))
+        ok=bool(d and d<=out['today'] and u and u[1]==str(d)[:4] and u[2]==d.strftime('%y%m%d') and None not in (b,c,bp))
+        if ok:
+            ok=(-5<=b<=20 and -5<=c<=20 and abs(bp)<=200 and abs((c-b)*100-bp)<.001 and ((a=='hold' and abs(bp)<.001 and 'effective_date' in m and m['effective_date'] is None) or (a in ('hike','cut') and (bp>0 if a=='hike' else bp<0) and eff and d<=eff<=out['today'] and (eff-d).days<=14)))
+        stamp=m.get('first_verified_at_utc')
+        if stamp is not None:
+            try:
+                t=datetime.strptime(stamp,'%Y-%m-%dT%H:%M:%SZ').replace(tzinfo=timezone.utc)
+                if not d or t.date()<d-timedelta(days=1) or t>datetime.now(timezone.utc)+timedelta(minutes=5): ok=False
+            except (TypeError,ValueError): ok=False
+        if not ok: errors.append(label+' invalid date/action/rate/link/timestamp')
+        return ok
+    m=data.get('latest_confirmed'); c=data.get('last_change_decision')
+    if not (meeting(m,'latest_confirmed') & meeting(c,'last_change_decision')): return
+    md,cd,eff,nxt=day(m['date']),day(c['date']),day(c['effective_date']),day(data.get('next_meeting'))
+    if c['action']=='hold' or cd>md or not nxt or nxt<=md or abs(float(m['after'])-float(c['after']))>.001:
+        errors.append('ECB meeting chronology/last change/next meeting inconsistent'); return
+    if m['action']=='hold':
+        if eff>md: errors.append('ECB hold precedes previous change effective date')
+    elif any(m[k]!=c[k] for k in ('date','action','before','after','change_bp','effective_date','statement_url')):
+        errors.append('ECB latest change differs from last change decision')
+    if nxt<=out['today']: warnings.append('ECB scheduled meeting reached: latest release requires reconfirmation')
+    try:
+        policy=json.loads((data_dir/'ecb_dfr.json').read_text(encoding='utf-8-sig'))
+        if policy.get('series')!='ECB_DFR' or policy.get('country')!='EA': raise ValueError('DFR identity')
+        rows=policy['points']; changes=[(a,b) for a,b in zip(rows,rows[1:]) if float(a['value'])!=float(b['value'])]
+        matched=[(a,b) for a,b in changes if day(b['date'])==eff]
+        if len(matched)!=1 or abs(float(matched[0][0]['value'])-float(c['before']))>.001 or abs(float(matched[0][1]['value'])-float(c['after']))>.001:
+            errors.append('ECB historical decision does not match DFR effective date')
+        elif changes[-1][1]['date']!=str(eff) or abs(float(rows[-1]['value'])-float(m['after']))>.001:
+            # A later verified rate change must not roll back unrelated series just because the statement is pending.
+            warnings.append('ECB DFR newer than saved decision: latest meeting pending')
+        if m['action']=='hold':
+            at=[p for p in rows if day(p['date'])<=md]
+            if not at or abs(float(at[-1]['value'])-float(m['after']))>.001: errors.append('ECB hold does not match historical DFR')
+    except (OSError,ValueError,TypeError,KeyError,IndexError) as exc:
+        errors.append('ECB DFR cross-check failed: '+str(exc)[:100])
+    out['notes'].append(f"ECB verified meeting {m['date']} / {m['action']} / {m['after']}%; last change {c['date']} (effective {c['effective_date']}); next {nxt}")
+    out['notes'].append('Stored evidence only; upstream authenticity/freshness checked by separate collector')
+
+
 def check_estr(data, out, max_age):
     # ECB €STR time-index means the underlying transaction date, not publication day.
     if not isinstance(data, dict) or data.get('series') != 'ESTR' or data.get('country') != 'EA' or data.get('series_key') != 'EST.B.EU000A2X2A25.WT':
@@ -675,6 +730,8 @@ def check_file(path, today, max_age):
         check_fomc_decision(data, out)
     elif name == "rba_decision.json":
         check_rba_decision(data, out, path.parent)
+    elif name == 'ecb_decision.json':
+        check_ecb_decision(data, out, path.parent)
     elif name == 'ecb_dfr.json':
         check_ecb_dfr(data, out)
     elif name == 'estr.json':

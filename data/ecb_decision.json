@@ -1,0 +1,25 @@
+{
+  "series": "ECB_MEETING",
+  "country": "EA",
+  "source": "European Central Bank official monetary policy decisions, calendar and DFR effective-date cross-check",
+  "latest_confirmed": {
+    "date": "2026-10-29",
+    "action": "hold",
+    "change_bp": 0.0,
+    "before": 2.5,
+    "after": 2.5,
+    "effective_date": null,
+    "statement_url": "https://www.ecb.europa.eu/press/pr/date/2026/html/ecb.mp261029~9a493adf17.en.html"
+  },
+  "last_change_decision": {
+    "date": "2026-09-10",
+    "action": "hike",
+    "change_bp": 25.0,
+    "before": 2.25,
+    "after": 2.5,
+    "effective_date": "2026-09-16",
+    "statement_url": "https://www.ecb.europa.eu/press/pr/date/2026/html/ecb.mp260910~314e508016.en.html"
+  },
+  "next_meeting": "2026-12-17",
+  "calendar_url": "https://www.ecb.europa.eu/press/calendars/mgcgc/html/index.en.html"
+}

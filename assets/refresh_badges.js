@@ -16,6 +16,9 @@
   let fomcExpiryKey=null;
   let bokExpiryTimer=null;
   let bokExpiryKey=null;
+  // ML_V4303_ECB_DECISION: independent expiry timer.
+  let ecbExpiryTimer=null;
+  let ecbExpiryKey=null;
 
   // Refresh the badge once when the 24-hour notice expires.
   function scheduleFomcExpiry(stamp, remainingMs){
@@ -39,6 +42,18 @@
     bokExpiryTimer=setTimeout(()=>{
       bokExpiryTimer=null;
       bokExpiryKey=null;
+      if(typeof renderSectors==='function')renderSectors();
+    },Math.max(1,Math.ceil(remainingMs)+50));
+  }
+
+  function scheduleEcbExpiry(stamp, remainingMs){
+    if(ecbExpiryKey===stamp || typeof setTimeout!=='function')return;
+    if(ecbExpiryTimer!==null && typeof clearTimeout==='function')
+      clearTimeout(ecbExpiryTimer);
+    ecbExpiryKey=stamp;
+    ecbExpiryTimer=setTimeout(()=>{
+      ecbExpiryTimer=null;
+      ecbExpiryKey=null;
       if(typeof renderSectors==='function')renderSectors();
     },Math.max(1,Math.ceil(remainingMs)+50));
   }
@@ -106,8 +121,25 @@
     if(newBokVerified)
       scheduleBokExpiry(bokStamp,24*60*60*1000-bokAgeMs);
 
+    const ecbStatus=snapshot.files['ecb_decision.json'];
+    const ecbVerified=ecbStatus?.audit_ok===true &&
+      ecbStatus.collector_outcome==='success';
+    const latestEcb=healthy && ecbVerified && d.id==='ECB' &&
+      typeof validLatestEcbMeeting==='function'
+      ? validLatestEcbMeeting() : null;
+    const ecbStamp=latestEcb?.first_verified_at_utc;
+    const ecbStampedAt=typeof ecbStamp==='string' &&
+      /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(ecbStamp)
+      ? Date.parse(ecbStamp) : NaN;
+    const ecbAgeMs=Date.now()-ecbStampedAt;
+    const newEcbVerified=Number.isFinite(ecbStampedAt) &&
+      ecbAgeMs>=0 && ecbAgeMs<24*60*60*1000;
+    if(newEcbVerified)
+      scheduleEcbExpiry(ecbStamp,24*60*60*1000-ecbAgeMs);
+
     const label=newFomcVerified?'새 FOMC 결정·발표문 확인 완료':
       newBokVerified?'새 한국은행 금통위 결정·발표문 확인 완료':
+      newEcbVerified?'새 ECB 결정·발표문 확인 완료':
       healthy?'최종 갱신 확인 '+shortDate:
       stale?(meetingPending?'최종 점검 '+shortDate+' · 회의 재확인 중':'최종 점검 '+shortDate+' · 재확인 필요'):
       info.collector_outcome==='failure'?'자료 수집 실패':

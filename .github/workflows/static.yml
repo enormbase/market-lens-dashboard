@@ -184,6 +184,19 @@ jobs:
       - name: Warn if ECB official DFR collection fails
         if: ${{ steps.ecb_dfr.outcome == 'failure' }}
         run: echo '::warning title=ECB DFR source unavailable::Preserving last verified ECB policy JSON; no demo fallback.'
+      # ML_V4303_ECB_DECISION: run after DFR; do not claim verification on failed DFR collection.
+      - name: Fetch verified ECB monetary policy decision and calendar
+        id: ecb_decision
+        continue-on-error: true
+        run: |
+          if [ "${{ steps.ecb_dfr.outcome }}" != "success" ]; then
+            echo 'ECB decision verification deferred: DFR collector failed.'
+            exit 1
+          fi
+          python3 update_ecb_decision.py --apply
+      - name: Warn when ECB decision verification fails
+        if: ${{ steps.ecb_decision.outcome == 'failure' }}
+        run: echo '::warning title=ECB decision refresh pending::Keeping last verified decision; check official statement, calendar and DFR effective date.'
       - name: Fetch ECB official €STR unsecured overnight rate (trade dates)
         id: estr_rate
         continue-on-error: true
@@ -322,6 +335,7 @@ jobs:
           if [ -f data/boj_policy.json ]; then git add data/boj_policy.json; fi
           if [ -f data/rba_policy.json ]; then git add data/rba_policy.json; fi
           if [ -f data/ecb_dfr.json ]; then git add data/ecb_dfr.json; fi
+          git add -- data/ecb_decision.json
           if [ -f data/estr.json ]; then git add data/estr.json; fi
           if [ -f data/bund10.json ]; then git add data/bund10.json; fi
           if [ -f data/pboc_overnight.json ]; then git add data/pboc_overnight.json; fi
@@ -355,6 +369,7 @@ jobs:
           if [ -f data/boj_policy.json ]; then cp data/boj_policy.json _site/data/; fi
           if [ -f data/rba_policy.json ]; then cp data/rba_policy.json _site/data/; fi
           if [ -f data/ecb_dfr.json ]; then cp data/ecb_dfr.json _site/data/; fi
+          cp data/ecb_decision.json _site/data/ && test -s _site/data/ecb_decision.json && python3 -m json.tool _site/data/ecb_decision.json > /dev/null
           if [ -f data/estr.json ]; then cp data/estr.json _site/data/; fi
           if [ -f data/bund10.json ]; then cp data/bund10.json _site/data/; fi
           if [ -f data/pboc_overnight.json ]; then cp data/pboc_overnight.json _site/data/; fi
@@ -412,6 +427,7 @@ jobs:
           ML_SOURCE_BOJ: ${{ steps.boj_policy.outcome }}
           ML_SOURCE_RBA: ${{ steps.rba_policy.outcome }}
           ML_SOURCE_ECB: ${{ steps.ecb_dfr.outcome }}
+          ML_SOURCE_ECB_DECISION: ${{ steps.ecb_decision.outcome }}
           ML_SOURCE_ESTR: ${{ steps.estr_rate.outcome }}
           ML_SOURCE_BUND: ${{ steps.bund_rate.outcome }}
           ML_SOURCE_RBA_DECISION: ${{ steps.rba_decision.outcome }}

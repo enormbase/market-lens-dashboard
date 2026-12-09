@@ -9,26 +9,44 @@
   d.compareRequiresOfficial = true;
   d.ecbPolicy = {connected:false};
   const source = 'https://data.ecb.europa.eu/data/datasets/FM/FM.B.U2.EUR.4F.KR.DFR.LEV';
-  // ML_V42432_ECB_POLICY_UI: independently verified ECB meeting announcement.
-  // A new meeting invalidates this snapshot: do not treat policy-rate persistence as proof of a hold.
-  const ECB_MEETING = Object.freeze({
-    date:'2026-10-29', action:'hold', after:2.50, changeBp:0,
-    nextMeeting:'2026-12-17',
-    source:'https://www.ecb.europa.eu/press/pr/date/2026/html/ecb.mp261029~9a493adf17.en.html'
-  });
-  const ECB_SEP_CHANGE_RELEASE = 'https://www.ecb.europa.eu/press/pr/date/2026/html/ecb.mp260910~314e508016.en.html';
-  function verifiedMeeting(metric){
-    return !!(metric?.real && metric.ecbPolicy?.connected &&
-      metric.asOf >= '2026-09-16' &&
-      Math.abs(Number(metric.value)-ECB_MEETING.after)<0.00001 &&
-      dayStr(Date.now())<ECB_MEETING.nextMeeting);
+  // ML_V4303_ECB_DECISION: verified official meeting evidence, separate from DFR history.
+  const calendarSource='https://www.ecb.europa.eu/press/calendars/mgcgc/html/index.en.html';
+  const meetingURL=/^https:\/\/www\.ecb\.europa\.eu\/press\/pr\/date\/(20\d{2})\/html\/ecb\.mp(\d{6})~[a-f0-9]+\.en\.html$/;
+  const exactDate=s=>typeof s==='string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && Number.isFinite(Date.parse(s)) && new Date(s).toISOString().slice(0,10)===s;
+  const same=(a,b)=>typeof a==='number' && typeof b==='number' && Number.isFinite(a) && Number.isFinite(b) && Math.abs(a-b)<.001;
+  function berlinDay(){
+    const p=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Berlin',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
+    const get=t=>p.find(x=>x.type===t)?.value;
+    return `${get('year')}-${get('month')}-${get('day')}`;
   }
-  window.ecbListStatus = function(metric){
+  function validMeetingShape(m){
+    if(!m || !exactDate(m.date) || m.date>berlinDay() || !['hold','hike','cut'].includes(m.action))return false;
+    const u=typeof m.statement_url==='string' && m.statement_url.match(meetingURL);
+    if(!u || u[1]!==m.date.slice(0,4) || u[2]!==m.date.replace(/-/g,'').slice(2))return false;
+    if(![m.before,m.after,m.change_bp].every(v=>typeof v==='number' && Number.isFinite(v)) || !same((m.after-m.before)*100,m.change_bp) || Math.abs(m.change_bp)>200 || [m.before,m.after].some(v=>v< -5||v>20))return false;
+    if(m.action==='hold')return same(m.change_bp,0) && m.effective_date===null;
+    return (m.action==='hike'?m.change_bp>0:m.change_bp<0) && exactDate(m.effective_date) && m.effective_date>=m.date && m.effective_date<=berlinDay() && Date.parse(m.effective_date)-Date.parse(m.date)<=14*86400000;
+  }
+  function matchesLast(metric,m){
+    const l=metric?.ecbPolicy?.lastChange;
+    return validMeetingShape(m) && m.action!=='hold' && !!l && m.effective_date===l.date && same(m.before,l.before) && same(m.after,l.after) && same(m.change_bp,l.change_bp);
+  }
+  function validLatest(metric){
+    const j=metric?.ecbPolicy?.decision, m=j?.latest_confirmed, c=j?.last_change_decision;
+    if(!metric?.real || !metric.ecbPolicy?.connected || !validMeetingShape(m) || !matchesLast(metric,c) || c.date>m.date || !exactDate(j.next_meeting) || j.next_meeting<=m.date || berlinDay()>=j.next_meeting || !same(metric.value,m.after) || !same(m.after,c.after))return null;
+    if(m.action==='hold' ? c.effective_date>m.date : !matchesLast(metric,m)||m.date!==c.date)return null;
+    return m;
+  }
+  window.validLatestEcbMeeting=()=>validLatest(d);
+  const actionLabel=m=>({hold:'동결',hike:'인상',cut:'인하'}[m.action]);
+  const colorFor=m=>m.action==='hike'?'price-up':m.action==='cut'?'price-down':'price-flat';
+  const bpText=m=>(m.change_bp>0?'+':'')+m.change_bp.toFixed(1)+'bp';
+  window.ecbListStatus=function(metric){
     if(!metric?.real || !metric.ecbPolicy?.connected)
       return {c:'price-flat',text:'연동 대기',note:'ECB 공식 예금금리 데이터 연결 확인 중'};
-    if(verifiedMeeting(metric))
-      return {c:'price-flat',text:'동결',note:'2026-10-29 ECB 공식 회의 발표문 기준'};
-    return {c:'price-flat',text:'회의 확인 중',note:'마지막 확인된 회의 이후 새 정책결정 발표를 재확인해야 합니다.'};
+    const m=validLatest(metric);
+    if(m)return {c:colorFor(m),text:actionLabel(m),note:m.date+' ECB 공식 회의 발표문 기준'};
+    return {c:'price-flat',text:'회의 확인 중',note:'최신 공식 정책결정 및 적용일을 재확인해야 합니다.'};
   };
   const iso = s => /^\d{4}-\d{2}-\d{2}$/.test(String(s||''));
   const fmt = n => Number(n).toLocaleString('ko-KR',{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -122,20 +140,25 @@
     const span=HORIZONS[detailPeriod]||HORIZONS['5Y'];
     const cutoff=span>=36500?points[0]?.date:dayStr(dayMs(windowEnd)-span*86400000);
     const periodButtons=Object.keys(HORIZONS).map(label=>`<button class="period-btn ${detailPeriod===label?'active':''}" type="button" onclick="detailPeriod='${label}';openDetail('ECB')">${label}</button>`).join('');
-    const hasMeeting=connected && verifiedMeeting(metric);
-    const meetingCard=`<div class="fed-event latest"><div class="fed-event-head"><span class="fed-event-label">① 최근 공식 ECB 통화정책회의 결과</span><span class="fed-event-date">${hasMeeting?ECB_MEETING.date:'마지막 확인 기록 '+ECB_MEETING.date}</span></div>
-      <div class="fed-event-main"><strong>${hasMeeting?'금리 동결':'최근 회의 결과 재확인 중'}</strong><span class="fed-event-delta price-flat">${hasMeeting?'0.0bp':'—'}</span></div>
-      <p class="fed-event-desc">${hasMeeting?'ECB는 2026년 10월 29일 통화정책회의에서 예금금리를 2.50%로 유지한다고 발표했습니다. 회의 결정일과 금리 변경 적용일은 다릅니다.':'2026년 10월 29일 공식 발표문까지 확인된 기록입니다. 이후 회의가 열렸거나 기준금리와 불일치할 수 있으므로 최신 결과를 재확인해야 합니다. 금리가 같다는 이유만으로 동결을 추정하지 않습니다.'}</p>
-      <a class="fed-event-link" target="_blank" rel="noopener noreferrer" href="${ECB_MEETING.source}">ECB 10월 29일 공식 회의 발표문 ↗</a></div>`;
+    const decision=metric.ecbPolicy?.decision;
+    const m=connected?validLatest(metric):null;
+    const saved=validMeetingShape(decision?.latest_confirmed)?decision.latest_confirmed:null;
+    const next=exactDate(decision?.next_meeting) && decision.next_meeting>berlinDay()?decision.next_meeting:null;
+    const meetingCard=`<div class="fed-event latest"><div class="fed-event-head"><span class="fed-event-label">① 최근 공식 ECB 통화정책회의 결과</span><span class="fed-event-date">${m?m.date:saved?'마지막 확인 기록 '+saved.date:'확인 중'}</span></div>
+      <div class="fed-event-main"><strong>${m?'금리 '+actionLabel(m):'최근 회의 결과 재확인 중'}</strong><span class="fed-event-delta ${m?colorFor(m):'price-flat'}">${m?bpText(m):'—'}</span></div>
+      <p class="fed-event-desc">${m?fmt(m.before)+'% → '+fmt(m.after)+'% · '+(m.action==='hold'?'공식 동결 결정입니다.':'공식 적용일 '+m.effective_date+'의 DFR과 일치합니다.'):'최신 발표문과 공식 예금금리의 일치 여부를 확인하고 있습니다. 금리가 같다는 이유만으로 동결을 추정하지 않습니다.'}</p>
+      ${saved?`<a class="fed-event-link" target="_blank" rel="noopener noreferrer" href="${saved.statement_url}">${saved.date} ECB 공식 회의 발표문 ↗</a>`:''}
+      <p class="fed-event-desc">다음 회의 예정일: ${next||'확인 중'} · <a target="_blank" rel="noopener noreferrer" href="${calendarSource}">ECB 공식 일정 ↗</a></p></div>`;
     const lastBp=last?Number(last.change_bp):null;
     const lastLabel=last?(fmt(Math.abs(lastBp)/100)+'%p '+(lastBp>0?'인상':lastBp<0?'인하':'동결')):'변경 이력 확인 중';
     const lastColor=lastBp>0?'price-up':lastBp<0?'price-down':'price-flat';
     const lastBpText=last?(lastBp>0?'+':'')+lastBp.toFixed(1)+'bp':'—';
-    const matchedSep=!!(last && last.date==='2026-09-16' && Math.abs(last.before-2.25)<0.0001 && Math.abs(last.after-2.50)<0.0001);
+    const change=decision?.last_change_decision;
+    const matchedChange=connected && matchesLast(metric,change);
     const lastCard=`<div class="fed-event"><div class="fed-event-head"><span class="fed-event-label">② 마지막으로 실제 금리가 바뀐 때</span><span class="fed-event-date">${last?'적용 '+last.date:'변경 이력 확인 중'}</span></div>
       <div class="fed-event-main"><strong>${lastLabel}</strong><span class="fed-event-delta ${lastColor}">${lastBpText}</span></div>
       <p class="fed-event-desc">${last?fmt(last.before)+'% → '+fmt(last.after)+'% · ECB 공식 예금금리 시계열에서 마지막으로 변경된 적용일입니다. 회의 발표일은 적용일과 다를 수 있습니다.':'공식 예금금리의 변경 이력을 확인하고 있습니다.'}</p>
-      <a class="fed-event-link" target="_blank" rel="noopener noreferrer" href="${matchedSep?ECB_SEP_CHANGE_RELEASE:source}">${matchedSep?'2026년 9월 10일 ECB 공식 인상 발표문':'ECB 공식 금리 변경 이력'} ↗</a></div>`;
+      <a class="fed-event-link" target="_blank" rel="noopener noreferrer" href="${matchedChange?change.statement_url:source}">${matchedChange?change.date+' ECB 공식 '+actionLabel(change)+' 발표문':'ECB 공식 금리 변경 이력'} ↗</a></div>`;
     document.getElementById('detail-drawer').innerHTML=`
       <div class="drawer-top"><span class="drawer-label">금리·채권·신용시장 / 유로존</span><button class="drawer-close" onclick="closeDetail()">×</button></div>
       <h1 class="drawer-title">유로존 ECB 예금금리</h1>
@@ -177,6 +200,15 @@
       updateOfficialCoverageBanner();renderHome();renderSectors();renderCompare();status();
       if(window.MarketLensHomeOfficial?.refresh)window.MarketLensHomeOfficial.refresh();
       console.info('[Market Lens] ECB Deposit Facility Rate official connected',d.asOf,d.value+'%');
+      // Decision failure must not disconnect official DFR, charts or comparison.
+      try {
+        const response=await fetch('data/ecb_decision.json?ts='+Date.now(),{cache:'no-store'});
+        if(!response.ok)throw Error('ECB decision HTTP '+response.status);
+        const j=await response.json();
+        if(j.series!=='ECB_MEETING'||j.country!=='EA'||j.calendar_url!==calendarSource||!validMeetingShape(j.latest_confirmed)||!validMeetingShape(j.last_change_decision)||!exactDate(j.next_meeting)||j.next_meeting<=j.latest_confirmed.date)throw Error('Invalid ECB decision JSON');
+        d.ecbPolicy.decision=j;
+      }catch(err){console.warn('[Market Lens] ECB decision pending:',err.message||err);}
+      renderSectors();status();
     }catch(err){
       d.real=false;d.series=undefined;d.ecbPolicy={connected:false};
       console.warn('[Market Lens] ECB official Deposit Facility Rate unavailable; no demo data:',err.message||err);
