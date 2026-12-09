@@ -51,6 +51,14 @@ jobs:
         id: jp_curve
         continue-on-error: true
         run: python3 update_curve_jp.py
+      # Diagnostic only: no ECOS_API_KEY, no official JSON changes.
+      - name: Diagnose ECOS GitHub runner connectivity
+        run: |
+          for family in -4 -6; do
+            echo "ECOS network test: $family"
+            curl "$family" -sS -L -o /dev/null --connect-timeout 8 --max-time 12 -w 'HTTP=%{http_code} DNS=%{time_namelookup}s TCP=%{time_connect}s TLS=%{time_appconnect}s TOTAL=%{time_total}s\n' https://ecos.bok.or.kr/api/ || true
+          done
+
       - name: Build official Korea yield curve (8 tenors)
         id: kr_curve
         continue-on-error: true
