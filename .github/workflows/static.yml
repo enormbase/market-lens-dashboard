@@ -7,6 +7,8 @@ on:
   schedule:
     # 00:35 UTC = 09:35 Korea Standard Time. GitHub schedules may be delayed.
     - cron: '35 0 * * *'
+    # ML_V43071: 14:15 UTC = 23:15 KST. Same full verified Pages pipeline.
+    - cron: '15 14 * * *'
 
 # Prevent competing Pages deployments, but do not cancel ongoing jobs.
 concurrency:
@@ -480,6 +482,10 @@ jobs:
           python3 generate_marketlens_check_status.py --audit-log "$RUNNER_TEMP/marketlens_audit.log" --output _site/data/refresh_status.json
           test -s _site/assets/refresh_badges.js && test -s _site/data/refresh_status.json
           grep -q 'assets/refresh_badges.js' _site/index.html
+      # ML_V43071: refuse incomplete artifacts before Pages upload.
+      - name: Validate complete public site
+        run: python3 validate_marketlens_pages.py --site _site
+
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v6
 
