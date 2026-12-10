@@ -240,6 +240,14 @@ jobs:
       - name: Warn if PBOC overnight collection fails
         if: ${{ steps.pboc_overnight.outcome == 'failure' }}
         run: echo '::warning title=PBOC overnight unavailable::Keep prior verified Chinese policy data; no synthetic fallback.'
+      # ML_V4306_PBOC_DOCUMENTS: independent quarterly communications.
+      - name: Fetch PBOC official quarterly policy communications
+        id: pboc_documents
+        continue-on-error: true
+        run: python3 update_pboc_documents.py --apply
+      - name: Warn if PBOC policy communications collection fails
+        if: ${{ steps.pboc_documents.outcome == 'failure' }}
+        run: echo '::warning title=PBOC policy documents unavailable::Retaining stored official documents; reconfirm publication dates.'
       # ML_V426_LPR_CN_LIVE: monthly LPR; retain last verified JSON on failure.
       - name: Fetch Bank of China LPR 1Y and 5Y+ (CFETS cross-check)
         id: lpr_cn_rate
@@ -366,6 +374,7 @@ jobs:
           if [ -f data/estr.json ]; then git add data/estr.json; fi
           if [ -f data/bund10.json ]; then git add data/bund10.json; fi
           if [ -f data/pboc_overnight.json ]; then git add data/pboc_overnight.json; fi
+          git add -- data/pboc_documents.json
           if [ -f data/lpr_cn.json ]; then git add data/lpr_cn.json; fi
           if [ -f data/cgb10_chinabond.json ]; then git add data/cgb10_chinabond.json; fi
           if [ -f data/rba_decision.json ]; then git add data/rba_decision.json; fi
@@ -401,6 +410,7 @@ jobs:
           if [ -f data/estr.json ]; then cp data/estr.json _site/data/; fi
           if [ -f data/bund10.json ]; then cp data/bund10.json _site/data/; fi
           if [ -f data/pboc_overnight.json ]; then cp data/pboc_overnight.json _site/data/; fi
+          cp data/pboc_documents.json _site/data/ && test -s _site/data/pboc_documents.json && python3 -m json.tool _site/data/pboc_documents.json > /dev/null
           cp data/lpr_cn.json _site/data/ && test -s _site/data/lpr_cn.json && python3 -m json.tool _site/data/lpr_cn.json > /dev/null
           cp data/cgb10_chinabond.json _site/data/ && test -s _site/data/cgb10_chinabond.json && python3 -m json.tool _site/data/cgb10_chinabond.json > /dev/null
           cp data/rba_decision.json _site/data/ && test -s _site/data/rba_decision.json && python3 -m json.tool _site/data/rba_decision.json > /dev/null
@@ -461,6 +471,7 @@ jobs:
           ML_SOURCE_BUND: ${{ steps.bund_rate.outcome }}
           ML_SOURCE_RBA_DECISION: ${{ steps.rba_decision.outcome }}
           ML_SOURCE_PBOC: ${{ steps.pboc_overnight.outcome }}
+          ML_SOURCE_PBOC_DOCUMENTS: ${{ steps.pboc_documents.outcome }}
           ML_SOURCE_LPR: ${{ steps.lpr_cn_rate.outcome }}
           ML_SOURCE_CGB10: ${{ steps.cgb10_chinabond.outcome }}
         run: |

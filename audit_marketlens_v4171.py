@@ -819,6 +819,40 @@ def check_lpr_cn(data, out, max_age):
             f"{first} ~ {last} / {latest_row['lpr_1y']:.2f}% · {latest_row['lpr_5y_plus']:.2f}%"
         )
 
+# ML_V4306_PBOC_DOCUMENTS: metadata only; no rate or decision inferred.
+def check_pboc_documents(data,out):
+    from calendar import monthrange
+    errors=out['errors']; today=out['today']
+    base='https://www.pbc.gov.cn/zhengcehuobisi/125207/'
+    indexes={'report':base+'125227/125957/index.html','meeting':base+'3870933/3870936/index.html'}
+    def day(v):
+        d=parse_day(v)
+        return d if isinstance(v,str) and d and str(d)==v else None
+    def official(v,suffix,index=None):
+        return isinstance(v,str) and bool(re.fullmatch(r'https://www\.pbc\.gov\.cn/[A-Za-z0-9_/-]+\.(html|pdf)',v)) and v.endswith(suffix) and (index is None or (v.startswith(index[:-len('index.html')]) and v!=index))
+    if not isinstance(data,dict) or type(data.get('schema')) is not int or data['schema']!=1 or data.get('series')!='PBOC_DOCUMENTS' or data.get('country')!='CN':
+        errors.append('PBOC documents identity invalid');return
+    for kind,index in indexes.items():
+        if data.get(kind+'_index_url')!=index:errors.append('PBOC '+kind+' index invalid')
+        m=data.get('latest_'+kind)
+        if not isinstance(m,dict):errors.append('PBOC '+kind+' missing');continue
+        y,q=m.get('year'),m.get('quarter');pub=day(m.get('publication_date'))
+        if type(y) is not int or type(q) is not int or not 2001<=y<=today.year or not 1<=q<=4 or not pub or pub>today:
+            errors.append('PBOC '+kind+' invalid quarter/publication');continue
+        qzh='一二三四'[q-1]
+        expected=f'{y}年第{qzh}季度中国货币政策执行报告' if kind=='report' else f'中国人民银行货币政策委员会召开{y}年第{qzh}季度例会'
+        start=date(y,q*3-2,1); end=date(y,q*3,monthrange(y,q*3)[1])
+        ok=m.get('title_zh')==expected and official(m.get('article_url'),'/index.html',index)
+        if kind=='report':ok=ok and 0<=(pub-end).days<=180 and official(m.get('pdf_url'),'.pdf')
+        else:
+            md=day(m.get('meeting_date')); n=m.get('meeting_number')
+            ok=ok and bool(md and start<=md<=end+timedelta(days=45) and 0<=(pub-md).days<=45 and type(n) is int and n>0)
+        if not ok:errors.append('PBOC '+kind+' official metadata invalid');continue
+        if (today-pub).days>180:out['warnings'].append('PBOC '+kind+' publication older than 180 days; reconfirm source')
+        out['notes'].append(f'PBOC {kind}: {y} Q{q}, publication {pub}'+(f', meeting {md}, No. {n}' if kind=='meeting' else ''))
+    out['notes'].append('Quarterly policy communications, not policy-rate decisions. Stored metadata audit; PDF content not checked.')
+
+
 def check_file(path, today, max_age):
     out = record(path.name, today)
     try:
@@ -829,6 +863,8 @@ def check_file(path, today, max_age):
     name = path.name.lower()
     if name in CURVE_NAMES:
         check_curve(data, out, max_age)
+    elif name == "pboc_documents.json":
+        check_pboc_documents(data, out)
     elif name == "fed_target.json":
         check_fed_target(data, out)
     elif name == "bok_decision.json":

@@ -1,19 +1,69 @@
 /* Market Lens V4.25.2 — PBOC overnight policy-rate detail.
  * Observation-based change != central-bank committee 'hold' decision.
  * All rate observations come solely from BY_ID.PBOC_ON (official live connector).
- * Dated policy-communication excerpts below are historical references, NOT
- * automatically updated/latest meeting records.
+ * Quarterly policy communications are independently collected and audited.
  */
 (() => {
   'use strict';
   const ID = 'PBOC_ON';
   const INDEX_URL = 'https://www.pbc.gov.cn/zhengcehuobisi/125207/125213/125431/125475/index.html';
-  // Public reproductions of PBOC-authored 2026 Q3 documents; verified 2026-12-08.
-  const Q3_MEETING_URL = 'https://www.cei.cn/defaultsite/s/article/2026/09/24/4b4ff607-9d914745-01a0-de930ffc-13cc_2026.html?columnId=4028c7ca-37115425-0137-115606a0-0018&referCode=fnjrzx';
-  const Q3_REPORT_URL = 'https://jrjgj.suzhou.gov.cn/szdfjr/jrsx/202611/b2c95086897b43028159675cd59d6c96.shtml';
   const fmt = n => Number(n).toLocaleString('ko-KR',{minimumFractionDigits:2,maximumFractionDigits:2});
   const iso = s => /^\d{4}-\d{2}-\d{2}$/.test(String(s||''));
   const s = v => safe(v); // reuses the existing app's HTML-escaping helper
+  // ML_V4306_PBOC_DOCUMENTS: independent quarterly communications, never rate decisions.
+  const REPORT_INDEX='https://www.pbc.gov.cn/zhengcehuobisi/125207/125227/125957/index.html';
+  const MEETING_INDEX='https://www.pbc.gov.cn/zhengcehuobisi/125207/3870933/3870936/index.html';
+  let documents=null, docsStatus=null, docsLoading=true;
+  const exactDay=v=>typeof v==='string'&&iso(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v;
+  const todayCN=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+  const dayGap=(a,b)=>(Date.parse(b)-Date.parse(a))/86400000;
+  function officialURL(v,index,extension){
+    if(typeof v!=='string'||!/^https:\/\/www\.pbc\.gov\.cn\/[A-Za-z0-9_\/-]+\.(html|pdf)$/.test(v))return false;
+    return v.endsWith(extension)&&(!index||v.startsWith(index.slice(0,-'index.html'.length))&&v!==index);
+  }
+  function validDoc(m,kind){
+    if(!m||!Number.isInteger(m.year)||m.year<2001||!Number.isInteger(m.quarter)||m.quarter<1||m.quarter>4||!exactDay(m.publication_date)||m.publication_date>todayCN())return false;
+    const q='一二三四'[m.quarter-1], expected=kind==='report'?`${m.year}年第${q}季度中国货币政策执行报告`:`中国人民银行货币政策委员会召开${m.year}年第${q}季度例会`;
+    if(m.title_zh!==expected||!officialURL(m.article_url,kind==='report'?REPORT_INDEX:MEETING_INDEX,'/index.html'))return false;
+    const start=new Date(Date.UTC(m.year,(m.quarter-1)*3,1)).toISOString().slice(0,10), end=new Date(Date.UTC(m.year,m.quarter*3,0)).toISOString().slice(0,10);
+    if(kind==='report')return dayGap(end,m.publication_date)>=0&&dayGap(end,m.publication_date)<=180&&officialURL(m.pdf_url,null,'.pdf');
+    return exactDay(m.meeting_date)&&m.meeting_date>=start&&dayGap(end,m.meeting_date)<=45&&dayGap(m.meeting_date,m.publication_date)>=0&&dayGap(m.meeting_date,m.publication_date)<=45&&Number.isInteger(m.meeting_number)&&m.meeting_number>0;
+  }
+  function validDocuments(d){return d?.schema===1&&d.series==='PBOC_DOCUMENTS'&&d.country==='CN'&&d.report_index_url===REPORT_INDEX&&d.meeting_index_url===MEETING_INDEX&&validDoc(d.latest_report,'report')&&validDoc(d.latest_meeting,'meeting');}
+  const link=(url,label)=>`<a class="fed-event-link" target="_blank" rel="noopener noreferrer" href="${s(url)}">${label} ↗</a>`;
+  function policyDocsHTML(){
+    const info=docsStatus?.files?.['pboc_documents.json'];
+    const age=(Date.now()-Date.parse(docsStatus?.checked_at_kst||''))/86400000;
+    const ok=!!documents&&docsStatus?.schema===1&&info?.audit_ok===true&&info.collector_outcome==='success'&&age>=-0.01&&age<=3&&exactDay(docsStatus.date_kst)&&[documents.latest_report,documents.latest_meeting].every(x=>dayGap(x.publication_date,todayCN())<=180);
+    const status=docsLoading?'정책자료 확인 중':ok?'정책자료 최종 갱신 확인 '+docsStatus.date_kst:documents?'저장된 공식 자료 · 최신 발표 재확인 필요':'공식 정책자료 확인 불가';
+    const statusHTML=`<span class="ml-checked ml-checked-${ok?'good':'warn'}" style="margin-bottom:10px;white-space:normal"><i aria-hidden="true"></i>${s(status)}</span>`;
+    if(!documents)return statusHTML+`<div class="fed-event">${link(MEETING_INDEX,'통화정책위원회 공식 목록')} · ${link(REPORT_INDEX,'통화정책 집행보고서 공식 목록')}</div>`;
+    const m=documents.latest_meeting,r=documents.latest_report;
+    return statusHTML+`
+      <div class="fed-event" style="margin-bottom:10px">
+        <div class="fed-event-head"><span class="fed-event-label">${ok?'최근':'저장된'} 통화정책위원회 회의 발표문</span><span class="fed-event-date">발표 ${s(m.publication_date)}</span></div>
+        <div class="fed-event-main"><strong>${m.year}년 ${m.quarter}분기 정례회의</strong></div>
+        <p class="fed-event-desc">실제 회의일 ${s(m.meeting_date)} · 제${m.meeting_number}차 회의</p>
+        <p class="fed-event-desc">경제 상황을 점검하고 향후 통화정책 방향과 정책수단을 논의하는 분기별 회의 자료입니다. 정책금리를 직접 결정하는 회의는 아닙니다.</p>
+        ${link(m.article_url,'공식 발표문')} · ${link(MEETING_INDEX,'전체 회의 목록')}
+      </div>
+      <div class="fed-event">
+        <div class="fed-event-head"><span class="fed-event-label">${ok?'최근':'저장된'} 통화정책 집행보고서</span><span class="fed-event-date">발표 ${s(r.publication_date)}</span></div>
+        <div class="fed-event-main"><strong>${r.year}년 ${r.quarter}분기</strong></div>
+        <p class="fed-event-desc">중국의 경제성장, 물가, 금융시장 상황과 통화정책 운영 결과 및 향후 정책 방향을 종합적으로 설명하는 분기별 보고서입니다.</p>
+        ${link(r.article_url,'공식 보고서')} · ${link(r.pdf_url,'PDF 원문')} · ${link(REPORT_INDEX,'전체 보고서 목록')}
+      </div>`;
+  }
+  async function loadPolicyDocs(){
+    const load=async path=>{const response=await fetch(path+'?ts='+Date.now(),{cache:'no-store'});if(!response.ok)throw Error('HTTP '+response.status);return response.json();};
+    await Promise.all([
+      load('data/pboc_documents.json').then(d=>{if(!validDocuments(d))throw Error('invalid PBOC documents');documents=d;}).catch(e=>console.warn('PBOC documents unavailable:',e)),
+      load('data/refresh_status.json').then(d=>{docsStatus=d;}).catch(()=>{})
+    ]);
+    docsLoading=false;
+    const el=document.getElementById('ml-pboc-documents');if(el)el.innerHTML=policyDocsHTML();
+  }
+  loadPolicyDocs();
   const hasOfficial = d => d?.real===true && Array.isArray(d.series) && d.series.length>=2 &&
     iso(d.asOf) && d.series.at(-1)?.date===d.asOf &&
     Number.isFinite(d.value) && Math.abs(d.series.at(-1).value-d.value)<0.000001;
@@ -78,18 +128,7 @@
           <span class="fed-event-delta ${change?tone(change.bp):'price-flat'}">${change?bpLabel(change.bp):'—'}</span></div>
         <p class="fed-event-desc">${change?`${fmt(change.before)}% → ${fmt(change.after)}% · 공식 시계열의 마지막 변경 관측일입니다. 공개시장운영 공고일과 회의일은 서로 다를 수 있습니다.`:connected?`확보된 ${s(first)}~${s(last.date)} 공식 관측값 사이에 금리 변경이 없습니다. 최초 관측 이전 금리 변화는 추정하지 않습니다.`:'실제 금리 기록을 확인한 뒤 표시합니다.'}</p>
       </div>`;
-    // These are dated *archival* policy communications, not live decisions.
-    const policyDocs=`
-      <div class="fed-event" style="margin-bottom:10px">
-        <div class="fed-event-head"><span class="fed-event-label">2026년 3분기 통화정책위원회 발표 (확인된 과거 자료)</span><span class="fed-event-date">발표 2026-09-24 · 회의 09-19</span></div>
-        <p class="fed-event-desc">인민은행은 완화적인 통화정책을 이어가고, 금융시장 유동성을 충분히 유지하며, 경기와 물가 여건에 맞춰 정책수단의 강도와 시기를 조절하겠다는 방향을 제시했습니다. 이는 정책 방향에 관한 발표로, 익일물 역레포 금리 1.25%의 ‘동결 의결’ 자료가 아닙니다.</p>
-        <a class="fed-event-link" target="_blank" rel="noopener noreferrer" href="${Q3_MEETING_URL}">PBOC 발표문 재게시 자료 확인 ↗</a>
-      </div>
-      <div class="fed-event">
-        <div class="fed-event-head"><span class="fed-event-label">2026년 3분기 통화정책 집행보고서 (확인된 과거 자료)</span><span class="fed-event-date">2026-11-11</span></div>
-        <p class="fed-event-desc">보고서는 단기자금시장 금리의 안정과 충분한 유동성 공급, 통화정책 파급경로 개선, 실물경제 자금조달 여건 지원을 주요 방향으로 설명합니다. 당시 자료의 요약이며 이후 발표 내용은 자동 반영되지 않습니다.</p>
-        <a class="fed-event-link" target="_blank" rel="noopener noreferrer" href="${Q3_REPORT_URL}">PBOC 보고서 공공기관 재게시 자료 ↗</a>
-      </div>`;
+    const policyDocs=policyDocsHTML();
     document.getElementById('detail-drawer').innerHTML=`
       <div class="drawer-top"><span class="drawer-label">${s(d.cat)} / 중국</span><button class="drawer-close" onclick="closeDetail()">×</button></div>
       <h1 class="drawer-title">중국 인민은행 익일물 역레포</h1>
@@ -102,10 +141,11 @@
         ${detailPeriodButtons()}<div id="detail-plot" class="chart-shell"></div>
       </div>
       <div class="drawer-section"><h3>④ 중국 인민은행 통화정책 발표 자료</h3>
-        <p style="margin-bottom:12px;color:#6b7c96">공식 금리 관측 공고와 통화정책위원회·집행보고서는 별도 자료입니다. 아래는 출처가 확인된 <b>날짜가 명시된 참고자료</b>이며, 새로운 발표의 자동 수집은 아직 적용되지 않았습니다. 최신 자료로 단정하지 않습니다.</p>
-        ${policyDocs}
+        <p style="margin-bottom:12px;color:#6b7c96">실제 적용 금리와 향후 정책 방향을 이해하기 위한 자료는 구분해서 확인합니다.</p>
+        <div id="ml-pboc-documents">${policyDocs}</div>
       </div>
       <div class="drawer-section"><h3>이 지표는 무엇인가요?</h3><p>${s(d.about)}</p></div>
+      <div class="drawer-section"><h3>중국의 정책금리 결정 방식</h3><p>중국은 한국이나 미국과 달리 정해진 금리 결정 일정을 공개하지 않습니다. 인민은행은 경제·금융 상황에 따라 금리를 조정하며, 매 영업일 공개시장운영 공고를 통해 적용 금리를 발표합니다.</p></div>
       <div class="drawer-section"><h3>인상·인하·변화 없음의 의미</h3><p>전 관측일 대비 금리가 오르면 인상, 내리면 인하, 같으면 변화 없음으로 표시합니다. 이는 공식 영업일별 금리의 <b>관측 변화</b>이며 회의의 의결 결과와는 다릅니다. 신규 체계 시행일(2026-11-02) 이전 금리를 이어 붙이거나 결측일 금리를 생성하지 않습니다.</p></div>
       <div class="drawer-section"><h3>공식 데이터 출처</h3><p class="source-note">중국 인민은행 공개시장운영 공고, 실제 영업일별 금리 · 최신 관측 ${connected?s(d.asOf):'미확인'}.
         <a href="${s(linked)}" target="_blank" rel="noopener noreferrer">관측 공고 원문 ↗</a> · <a href="${INDEX_URL}" target="_blank" rel="noopener noreferrer">공고 전체 목록 ↗</a></p></div>

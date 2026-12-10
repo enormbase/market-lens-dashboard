@@ -24,7 +24,7 @@ SOURCE_FOR_FILE = {
     'fed_target.json': 'fed', 'fomc_decision.json': 'fomc', 'sofr.json': 'sofr', 'effr.json': 'effr',
     'tona.json': 'tona', 'boj_policy.json': 'boj', 'boj_decision.json': 'boj_decision',
     'rba_policy.json': 'rba', 'ecb_dfr.json': 'ecb', 'ecb_decision.json': 'ecb_decision', 'estr.json': 'estr', 'bund10.json': 'bund', 'rba_decision.json': 'rba_decision',
-    'pboc_overnight.json': 'pboc', 'lpr_cn.json': 'lpr',
+    'pboc_overnight.json': 'pboc', 'pboc_documents.json': 'pboc_documents', 'lpr_cn.json': 'lpr',
     'cgb10_chinabond.json': 'cgb10',
 }
 
