@@ -20,6 +20,10 @@ import re
 import subprocess
 import tempfile
 from urllib.request import Request, urlopen
+from zoneinfo import ZoneInfo
+
+def rba_today():
+    return dt.datetime.now(ZoneInfo("Australia/Sydney")).date()
 
 ROOT = Path(__file__).resolve().parent
 OUT = ROOT / 'data' / 'rba_policy.json'
@@ -78,7 +82,7 @@ def decode_date(s):
 
 
 def parse_html(body: str, today=None):
-    today = today or dt.datetime.now(dt.timezone.utc).date()
+    today = today or rba_today()
     if '<html' not in body.lower() or 'cash rate target' not in html.unescape(body).lower():
         raise ValueError('Not the official RBA Cash Rate Target HTML page')
     parser = Rows()
@@ -112,7 +116,7 @@ def parse_html(body: str, today=None):
     observed_stamp = re.search(r'ML_RBA_OBS_ASOF=(\d{4}-\d{2}-\d{2})', body)
     if observed_stamp:
         observed_asof = dt.date.fromisoformat(observed_stamp.group(1))
-        if observed_asof < last or (today - observed_asof).days > 35 or observed_asof > today:
+        if observed_asof < last or (today - observed_asof).days > 7 or observed_asof > today:
             raise ValueError('RBA F1 daily source is stale or inconsistent: '+str(observed_asof))
     if (last - first).days < 3650 or (not observed_stamp and (today - last).days > 185):
         raise ValueError('RBA 10Y coverage / last decision freshness validation failed: '+str(first)+' to '+str(last))
@@ -214,7 +218,7 @@ def parse_dbnomics_response(body):
 def daily_to_effective_html(daily, via):
     """Keep only *observed* rate-change days; no invented daily observations."""
     if not daily: raise ValueError('Empty RBA daily observations')
-    today=dt.datetime.now(dt.timezone.utc).date()
+    today=rba_today()
     records={}
     for date,value in daily:
         if not math.isfinite(value) or value<0 or value>20 or date>today:
@@ -224,7 +228,7 @@ def daily_to_effective_html(daily, via):
         records[date]=value
     daily=sorted(records.items())
     last_obs=daily[-1][0]
-    if (today-last_obs).days>35:
+    if (today-last_obs).days>7:
         raise ValueError(f'RBA F1 upstream mirror too stale: last daily value {last_obs} (today {today})')
     if daily[0][0]>dt.date(2015,1,10):
         raise ValueError('RBA F1 cannot cover 2015 history')
@@ -255,62 +259,168 @@ def daily_to_effective_html(daily, via):
             ' ML_RBA_VIA='+via+' --> <table>'+rows+'</table></body></html>')
 
 
-def download():
+# ML_V430711: a published policy-event date is not an F1 observation date.
+# F1 only supplies actual change dates, never reconstructed hold meetings.
+MAX_F1_AGE_DAYS = 7
+
+
+def validate_history(obj, today):
+    if not isinstance(obj, dict) or any(obj.get(k)!=v for k,v in {
+        'series':'RBA_POLICY','country':'AU','frequency':'policy_effective_dates'}.items()):
+        raise ValueError('RBA history identity mismatch')
+    rows=obj.get('points')
+    if not isinstance(rows,list) or len(rows)<20:
+        raise ValueError('RBA history missing or too short')
+    previous=''
+    for p in rows:
+        d=p['date']; v=p['value']
+        if (not isinstance(d,str) or dt.date.fromisoformat(d).isoformat()!=d or
+                d<=previous or d>str(today) or type(v) not in (int,float) or
+                not math.isfinite(v) or not 0<=v<=20):
+            raise ValueError('RBA invalid saved history date/rate')
+        previous=d
+    if obj.get('as_of')!=previous or (dt.date.fromisoformat(previous)-dt.date.fromisoformat(rows[0]['date'])).days<3650:
+        raise ValueError('RBA history chronology/coverage mismatch')
+    for key in ('observation_as_of','last_f1_observation_as_of'):
+        stamp=obj.get(key)
+        if stamp is not None:
+            if not isinstance(stamp,str) or str(dt.date.fromisoformat(stamp))!=stamp or stamp>str(today):
+                raise ValueError('RBA invalid F1 observation watermark')
+            if key=='observation_as_of' and stamp<previous:
+                raise ValueError('RBA F1 observation predates event history')
+    if obj.get('last_change')!=last_change_of(rows):
+        raise ValueError('RBA last change metadata mismatch')
+    return rows
+
+
+def last_change_of(rows):
+    last=None
+    for a,b in zip(rows,rows[1:]):
+        if abs(b['value']-a['value'])>1e-8:
+            last={'date':b['date'],'before':a['value'],'after':b['value'],
+                  'change_bp':round((b['value']-a['value'])*100,2)}
+    return last
+
+
+def reconcile(old, candidate, today, daily=None):
+    """Preserve saved real events; compare source history before any write."""
+    newrows=validate_history(candidate,today)
+    obs=candidate.get('observation_as_of')
+    if obs:
+        if daily is None:
+            raise ValueError('RBA F1 raw observation evidence missing')
+        evidence={str(d):v for d,v in daily}
+        if not evidence or max(evidence)!=obs:
+            raise ValueError('RBA F1 raw observation date mismatch')
+        if (today-dt.date.fromisoformat(obs)).days>MAX_F1_AGE_DAYS:
+            raise ValueError('RBA F1 raw observation stale: '+obs)
+    if old is None:
+        return candidate
+    oldrows=validate_history(old,today)
+    last=old['as_of']; first=oldrows[0]['date']
+    watermark=max(last,old.get('observation_as_of') or last,old.get('last_f1_observation_as_of') or last)
+    if newrows[0]['date']>first:
+        raise ValueError('RBA source does not cover existing history start')
+    # Compare exact historical change dates and levels; a mere current-rate
+    # match cannot establish that the intervening history is correct.
+    def signature(rows):
+        return [(b['date'],a['value'],b['value']) for a,b in zip(rows,rows[1:])
+                if first<b['date']<=last and abs(a['value']-b['value'])>1e-8]
+    if signature(oldrows)!=signature(newrows):
+        raise ValueError('RBA historical change sequence conflicts; preserve saved history')
+    at_first=[p['value'] for p in newrows if p['date']<=first]
+    if not at_first or abs(at_first[-1]-oldrows[0]['value'])>1e-8:
+        raise ValueError('RBA historical initial rate conflicts')
+    if any(last<b['date']<=watermark and abs(a['value']-b['value'])>1e-8 for a,b in zip(newrows,newrows[1:])):
+        raise ValueError('RBA new change conflicts with earlier verified observation watermark')
+    old_by_date={p['date']:p['value'] for p in oldrows}
+    new_by_date={p['date']:p['value'] for p in newrows}
+    if obs:
+        if obs<watermark:
+            raise ValueError('RBA F1 raw observation older than verified evidence: '+obs+' < '+watermark)
+        # Match actual raw F1 observations to every prior published record
+        # for which F1 has an observation; absence is never fabricated.
+        for d,v in old_by_date.items():
+            if d in evidence and abs(evidence[d]-v)>1e-8:
+                raise ValueError('RBA F1 raw rate conflicts on saved record '+d)
+        if last not in evidence:
+            raise ValueError('RBA F1 missing raw observation on latest saved event '+last)
+        # Prevent a sparse or incomplete tail from masquerading as a fresh feed.
+        tail=sorted(dt.date.fromisoformat(d) for d in evidence if d>=last)
+        if any((b-a).days>7 for a,b in zip(tail,tail[1:])):
+            raise ValueError('RBA F1 recent raw observation gap exceeds seven days')
+        merged=oldrows+[p for p in newrows if p['date']>last]
+        result=dict(old)
+        if len(merged)>len(oldrows):
+            result.update(source='Reserve Bank of Australia, published effective dates and F1 target changes',
+                          source_url=URL, data_delivery='Preserved verified history + '+candidate['data_delivery'])
+        result.update(points=merged,as_of=merged[-1]['date'],last_change=last_change_of(merged),
+                      observation_as_of=obs,last_f1_observation_as_of=obs,
+                      verification_source=candidate['source'],verification_source_url=candidate['source_url'],
+                      verification_delivery=candidate['data_delivery'])
+        print(f'RBA F1 raw observation {obs}; latest change/record {candidate["as_of"]}; preserved {len(oldrows)} saved rows; appended {len(merged)-len(oldrows)} actual changes')
+    else:
+        if candidate['as_of']<last or any(d not in new_by_date or abs(new_by_date[d]-v)>1e-8 for d,v in old_by_date.items()):
+            raise ValueError('RBA direct table older or missing saved records; preserve history')
+        result=dict(candidate)
+        prior_f1=old.get('last_f1_observation_as_of') or old.get('observation_as_of')
+        if prior_f1:
+            result['last_f1_observation_as_of']=prior_f1
+    validate_history(result,today)
+    return result
+
+
+def download(old=None, *, f1_only=False):
     failures=[]
-    # 1. Original official effective-date table (all decisions, including holds).
-    try:
-        body=read_url(URL)
-        parse_html(body)  # validate before choosing any source
-        print('Source: RBA official effective-date webpage')
-        return body
-    except Exception as e:
-        failures.append('RBA webpage: '+str(e))
-    # 2. Official RBA F1 CSV — *target* FIRMMCRTD, NOT the overnight AONIA cash rate.
+    today=rba_today()
     csv_url='https://www.rba.gov.au/statistics/tables/csv/f1-data.csv'
-    try:
-        body=daily_to_effective_html(parse_rba_f1_csv(read_url(csv_url,mime='text/csv')),'RBA_CSV')
-        parse_html(body)
-        print('Source: RBA official daily F1 table (policy target change dates)')
-        return body
-    except Exception as e:
-        failures.append('RBA CSV: '+str(e))
-    # 3. RBA-published F1 series mirrored by DBnomics (not a new statistical source).
     api='https://api.db.nomics.world/v22/series/RBA/F1/FIRMMCRTD?observations=1'
-    try:
-        body=daily_to_effective_html(parse_dbnomics_response(read_url(api,mime='application/json',limit=8_000_000)),'DBNOMICS')
-        parse_html(body)
-        print('Source: RBA official F1 target series via DBnomics mirror (freshness-checked)')
-        return body
-    except Exception as e:
-        failures.append('DBnomics RBA mirror: '+str(e))
+    for label,url,mime,parser,via in (
+        ('RBA official effective-date webpage',URL,'text/html',None,None),
+        ('RBA official daily F1 table',csv_url,'text/csv',parse_rba_f1_csv,'RBA_CSV'),
+        ('RBA official F1 target series via DBnomics mirror',api,'application/json',parse_dbnomics_response,'DBNOMICS')):
+        if f1_only and parser is None:
+            continue
+        try:
+            raw=read_url(url,mime=mime,limit=8_000_000)
+            daily=parser(raw) if parser else None
+            body=daily_to_effective_html(daily,via) if parser else raw
+            candidate=parse_html(body,today=today)
+            obj=reconcile(old,candidate,today,daily)
+            print('Source:',label)
+            print('RBA raw F1 observation as_of:',candidate.get('observation_as_of') or 'not applicable (published event table)')
+            return obj
+        except Exception as exc:
+            reason=label+': '+str(exc)
+            failures.append(reason)
+            print('Source rejected:',reason,flush=True)
     raise RuntimeError('RBA official policy data unavailable; existing JSON preserved. Details:\n  - '+'\n  - '.join(failures))
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument('--check-html', type=Path, help='Parse a local HTML fixture without writing data')
-    args = ap.parse_args()
-    body = args.check_html.read_text(encoding='utf-8') if args.check_html else download()
-    obj = parse_html(body)
-    print(f"RBA verified: {len(obj['points'])} effective-date rows, "
-          f"{obj['points'][0]['date']} to {obj['as_of']}, rate={obj['points'][-1]['value']:.2f}%")
+    ap=argparse.ArgumentParser(description=__doc__)
+    mode=ap.add_mutually_exclusive_group()
+    mode.add_argument('--check-html',type=Path,help='Parse a local HTML fixture without writing data')
+    mode.add_argument('--check-live',action='store_true',help='Collect and reconcile official data without writing')
+    mode.add_argument('--apply',action='store_true',help='Save verified data (default)')
+    args=ap.parse_args()
     if args.check_html:
-        print('Check-only: no JSON written'); return
-    if OUT.exists():
-        old = json.loads(OUT.read_text(encoding='utf-8'))
-        if old.get('series') == 'RBA_POLICY' and old.get('points') == obj['points']:
-            print('No change: keeping verified RBA JSON'); return
-        old_points = old.get('points')
-        if isinstance(old_points, list) and old_points:
-            # Do not silently replace more recent observations with older source data.
-            if old_points[-1].get('date','') > obj['as_of']:
-                raise ValueError('RBA source older than existing verified JSON: preserve old data')
+        obj=parse_html(args.check_html.read_text(encoding='utf-8'))
+        print(f"RBA verified fixture: {len(obj['points'])} rows / {obj['as_of']}")
+        print('Check-only: no JSON written');return
+    old=json.loads(OUT.read_text(encoding='utf-8')) if OUT.exists() else None
+    if old is not None:validate_history(old,rba_today())
+    obj=download(old)
+    print(f"RBA verified: {len(obj['points'])} effective-date rows, {obj['points'][0]['date']} to {obj['as_of']}, rate={obj['points'][-1]['value']:.2f}%")
+    print('RBA saved/proposed observation_as_of:',obj.get('observation_as_of'))
+    if args.check_live:
+        print('PASS: official live reconciliation; no JSON written');return
+    if old==obj:
+        print('No change: keeping verified RBA JSON');return
     OUT.parent.mkdir(exist_ok=True)
-    with tempfile.NamedTemporaryFile('w',encoding='utf-8',dir=OUT.parent,
-                                     suffix='.tmp',delete=False) as f:
+    with tempfile.NamedTemporaryFile('w',encoding='utf-8',dir=OUT.parent,suffix='.tmp',delete=False) as f:
         json.dump(obj,f,ensure_ascii=False,separators=(',',':'))
-        f.write('\n')
-        temp = Path(f.name)
+        f.write('\n');temp=Path(f.name)
     temp.replace(OUT)
     print('Saved official RBA policy effective-date history to',OUT)
 
