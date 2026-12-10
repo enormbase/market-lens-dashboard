@@ -369,6 +369,51 @@ def check_bok_decision(data, out):
     out["notes"].append("회의 결과는 수동 검증 스냅샷일 수 있음: 실제 최신 발표 여부 별도 확인")
 
 
+# ML_V43051_FOMC_PENDING — stored announcement vs. official FRED observations.
+def check_fomc_pending(data,out,data_dir):
+    if not isinstance(data,dict):return
+    errors,warnings=out['errors'],out['warnings']
+    latest=data.get('latest_meeting')
+    if not isinstance(latest,dict):return
+    def day(x):
+        d=parse_day(x)
+        return d if isinstance(x,str) and d and str(d)==x else None
+    def num(x):return isinstance(x,(int,float)) and not isinstance(x,bool) and math.isfinite(x)
+    def close(x,y):return num(x) and num(y) and abs(x-y)<.0001
+    def rng(lo,hi):return num(lo) and num(hi) and 0<=lo<hi<=25 and hi-lo<=1
+    def url(d,suffix):return 'https://www.federalreserve.gov/newsevents/pressreleases/monetary'+d.strftime('%Y%m%d')+suffix+'.htm'
+    def same_pair(row,lo,hi):return isinstance(row,dict) and close(row.get('lower'),lo) and close(row.get('upper'),hi)
+    try:
+        fed=json.loads((data_dir/'fed_target.json').read_text(encoding='utf-8'))
+        rows=fed['points']; last=rows[-1]; obs=day(last['date'])
+        if not obs or fed.get('as_of')!=last['date'] or not same_pair(last,fed.get('lower'),fed.get('upper')):
+            raise ValueError('invalid FRED latest metadata')
+    except (OSError,ValueError,TypeError,KeyError,IndexError,AttributeError) as exc:
+        errors.append('FOMC FRED evidence unavailable: '+str(exc)[:100]);return
+    if 'pending_meeting' not in data:
+        if not same_pair(last,latest.get('lower'),latest.get('upper')):
+            # A collector may fail after FRED advances. Do not roll back valid FRED or unrelated series.
+            warnings.append('FOMC verified snapshot and latest FRED range differ; official decision recheck required')
+        return
+    p=data['pending_meeting']
+    if not isinstance(p,dict):errors.append('FOMC pending meeting invalid');return
+    d,e,n,f,old=(day(x) for x in (p.get('date'),p.get('effective_date'),p.get('next_scheduled_decision_date'),p.get('fred_as_of'),latest.get('date')))
+    lo,hi,bl,bh,bp=(p.get(k) for k in ('lower','upper','before_lower','before_upper','change_bp'))
+    a=p.get('action')
+    ok=bool(d and e and n and f and old and old<d<=out['today'] and n>d and f<e and 0<=(e-d).days<=7 and (d-f).days<=7 and rng(lo,hi) and rng(bl,bh) and close(bl,latest.get('lower')) and close(bh,latest.get('upper')) and close((lo-bl)*100,bp) and close((hi-bh)*100,bp) and ((a=='hike' and bp>0) or (a=='cut' and bp<0)) and p.get('statement_url')==url(d,'a') and p.get('implementation_url')==url(d,'a1') and 'first_verified_at_utc' not in p)
+    if not ok:errors.append('FOMC pending evidence invalid (date/range/action/official links)');return
+    # Verify the prior observed value at the stored reference date, not a synthetic point.
+    evidence=[r for r in rows if r.get('date')==str(f)]
+    if len(evidence)!=1 or not same_pair(evidence[0],bl,bh):
+        warnings.append('FOMC pending reference no longer matches FRED history; recheck required');return
+    if obs<f or obs>=e or not same_pair(last,bl,bh):
+        warnings.append('FOMC pending snapshot needs recheck against updated FRED; do not treat as confirmed');return
+    if (out['today']-e).days>4:
+        warnings.append('FOMC pending delay exceeded safety window; manual recheck required');return
+    out['notes'].append(f'FOMC announcement verified separately: {d} / {a} / {lo}~{hi}% ({bp:+g}bp), effective {e}; FRED pending, as of {obs}; next {n}')
+    out['notes'].append('Pending is not a new FRED observation or fully verified meeting.')
+
+
 def check_fomc_decision(data, out):
     if not isinstance(data, dict):
         out["errors"].append("FOMC 최상위 객체 오류")
@@ -790,6 +835,7 @@ def check_file(path, today, max_age):
         check_bok_decision(data, out)
     elif name == "fomc_decision.json":
         check_fomc_decision(data, out)
+        check_fomc_pending(data, out, path.parent)
     elif name == "rba_decision.json":
         check_rba_decision(data, out, path.parent)
     elif name == 'boj_decision.json':

@@ -21,5 +21,19 @@
     "after_lower": 3.75,
     "after_upper": 4.0,
     "statement_url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20260916a.htm"
+  },
+  "pending_meeting": {
+    "date": "2026-12-09",
+    "action": "hike",
+    "lower": 4.0,
+    "upper": 4.25,
+    "statement_url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20261209a.htm",
+    "change_bp": 25.0,
+    "effective_date": "2026-12-10",
+    "implementation_url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20261209a1.htm",
+    "before_lower": 3.75,
+    "before_upper": 4.0,
+    "next_scheduled_decision_date": "2027-01-27",
+    "fred_as_of": "2026-12-09"
   }
 }

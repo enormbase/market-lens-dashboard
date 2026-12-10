@@ -99,7 +99,10 @@
     const t=Date.parse(ts||'');
     return Number.isFinite(t)?(Date.now()-t)/86400000:Infinity;
   }
+  // ML_V43051_FOMC_PENDING: ordinary delay is not a fully verified meeting.
   window.mlRefreshBadge=function(d){
+    const pending=d?.id==='FED'&&typeof validPendingFomc==='function'?validPendingFomc():null;
+    if(pending&&(!snapshot||!snapshot.files))return '<span class="ml-checked ml-checked-warn"><i aria-hidden="true"></i>신규 금리 데이터 반영 대기 중</span>';
     if(!d||!d.real||!snapshot||!snapshot.files)return '';
     const file=sourceFile(d);
     const info=file&&snapshot.files[file];
@@ -120,6 +123,12 @@
     const fomcStatus=snapshot.files['fomc_decision.json'];
     const fomcVerified=fomcStatus?.audit_ok===true &&
       fomcStatus.collector_outcome==='success';
+    if(pending){
+      const confirmed=healthy&&fomcVerified;
+      return `<span class="ml-checked ml-checked-warn" title="공식 결정과 FRED 관측값은 별도입니다."><i aria-hidden="true"></i>${confirmed?'신규 금리 데이터 반영 대기 중':'저장된 공식 결정 · 재확인 중'}</span>`;
+    }
+    if(d.id==='FED'&&(!fomcVerified||typeof validLatestFomc!=='function'||!validLatestFomc())&&ok)
+      return '<span class="ml-checked ml-checked-warn"><i aria-hidden="true"></i>회의 재확인 중</span>';
     const latestFomc=healthy && fomcVerified && d.id==='FED' &&
       typeof validLatestFomc==='function'
       ? validLatestFomc() : null;

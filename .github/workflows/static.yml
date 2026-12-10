@@ -258,13 +258,17 @@ jobs:
         run: echo '::warning title=ChinaBond 10Y refresh failed::Preserve last verified China government 10Y history; never fabricate prices.'
       - name: Fetch official FOMC statement and meeting result (Fed cross-check)
         id: fomc_decision
-        # A new FOMC decision can precede the new effective-date FRED observation;
-        # keep the previous verified snapshot, and allow Treasury/Fed deployment.
+        # ML_V43051_FOMC_PENDING: a normal FRED delay is a successful pending collection.
         continue-on-error: true
-        run: python3 update_fomc.py
+        run: |
+          if [ "${{ steps.fed_target.outcome }}" != "success" ]; then
+            echo 'FOMC decision verification deferred: FRED collector failed.'
+            exit 1
+          fi
+          python3 update_fomc.py --apply
       - name: Warn if FOMC collector fails
         if: ${{ steps.fomc_decision.outcome == 'failure' }}
-        run: echo '::warning title=FOMC refresh failed::Previous verified decision retained; check official statement and FRED timing.'
+        run: echo '::warning title=FOMC refresh failed::Previous decision evidence retained; investigate official statement, implementation note or FRED mismatch.'
 
       # Avoid making a commit when only a collection timestamp changes.
       - name: Preserve unchanged series files

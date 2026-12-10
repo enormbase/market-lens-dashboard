@@ -1,16 +1,18 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""마켓렌즈 V4.5 — 미국 연준 FOMC 공식 회의 결정 자동 수집.
+"""마켓렌즈 V4.30.5.1 — 미국 연준 FOMC 공식 회의 결정 자동 수집.
 
 - 공식 연준 FOMC 보도자료 아카이브 -> 개별 성명서 -> 공식 회의일정.
 - 연방기금금리 목표범위의 행동(동결/인상/인하)과 목표범위, 링크 추출.
 - FRED DFEDTARL/DFEDTARU에서 수집한 data/fed_target.json과 교차검증.
-- 검증 실패 시 기존 JSON을 절대로 덮어쓰지 않음.
+- 공식 발표와 FRED 반영 대기를 분리. 실제 검증 실패 시 기존 JSON 보존.
 - Python 표준 라이브러리와 macOS/GitHub Actions의 curl만 사용.
 """
 from __future__ import annotations
 
+import argparse
 import datetime as dt
+from zoneinfo import ZoneInfo
 import json
 import os
 import re
@@ -125,7 +127,8 @@ def archive_links(html: str, year: int, today: dt.date) -> list[tuple[str, str]]
 
 
 def fraction_rate(text: str) -> float:
-    token = text.strip().replace(' ', '-').translate(REPLACE_DASHES)
+    token = re.sub(r'\s*-\s*', '-', text.strip().translate(REPLACE_DASHES))
+    token = re.sub(r'\s+', '-', token)
     if '/' not in token:
         return float(token)
     if '-' in token:
@@ -223,7 +226,68 @@ def effective_date_for(last: dict, before: dict, fed: dict) -> str:
     return effective_date
 
 
-def build(fomc_pages: dict[str, str], fed: dict, calendar_html: str, today: dt.date) -> dict:
+# V4.30.5.1: a pending announcement is not a FRED observation.
+def implementation_info(meeting: dict) -> tuple[str, str]:
+    url = meeting['statement_url'].removesuffix('a.htm') + 'a1.htm'
+    if not re.fullmatch(r'https://www\.federalreserve\.gov/newsevents/pressreleases/monetary\d{8}a1\.htm', url):
+        raise ValueError('Invalid implementation-note URL')
+    text = re.sub(r'\s+', ' ', plain(download(url)))
+    if not re.search(r'Implementation Note issued', text, re.I):
+        raise ValueError('Official implementation note not identified')
+    pattern = (r'\bEffective\s+(' + '|'.join(MONTHS) + r')\s+(\d{1,2}),\s*(20\d{2})\s*,?\s*'
+               r'the Federal Open Market Committee directs the Desk to\s*:\s*'
+               r'.{0,250}?maintain the federal funds rate in a target range of\s+'
+               + RATE_TOKEN + r'\s+to\s+' + RATE_TOKEN + r'\s+percent\b')
+    m = re.search(pattern, text, re.I)
+    if not m:
+        raise ValueError('Official target range / effective date not identified in implementation note')
+    month, day, year, lo, hi = m.groups()
+    effective = dt.date(int(year), MONTHS[month.title()], int(day))
+    if not 0 <= (effective-dt.date.fromisoformat(meeting['date'])).days <= 7:
+        raise ValueError('Invalid implementation date')
+    if not nearly(fraction_rate(lo), meeting['lower']) or not nearly(fraction_rate(hi), meeting['upper']):
+        raise ValueError('Statement and implementation note target ranges disagree')
+    return effective.isoformat(), url
+
+
+def make_pending(previous: dict, latest: dict, prior: dict, fed: dict,
+                 next_scheduled: str, today: dt.date) -> dict:
+    old = previous.get('latest_meeting') or {}
+    old_change = previous.get('last_change_meeting') or {}
+    if (previous.get('series') != 'FOMC' or old.get('date') != prior['date']
+            or latest['date'] <= old['date'] or latest['action'] not in ('hike', 'cut')
+            or not nearly(old['lower'], prior['lower']) or not nearly(old['upper'], prior['upper'])
+            or not nearly(fed['lower'], prior['lower']) or not nearly(fed['upper'], prior['upper'])):
+        raise ValueError('FRED mismatch is not a validated pending transition from the previous meeting')
+    effective, url = implementation_info(latest)
+    observed = dt.date.fromisoformat(fed['as_of'])
+    effective_day = dt.date.fromisoformat(effective)
+    if observed >= effective_day:
+        raise ValueError('FRED already covers the effective date but disagrees with the announced range')
+    if observed < dt.date.fromisoformat(latest['date']) - dt.timedelta(days=7):
+        raise ValueError('FRED observation too old to identify a normal publication delay')
+    if today > effective_day + dt.timedelta(days=3):
+        raise ValueError('FRED delay exceeded 3 calendar days after effective date; manual investigation required')
+    # Check the preceding verified change against the unchanged FRED history.
+    changed = fed.get('last_change') or {}
+    if (old_change.get('effective_date') != changed.get('date')
+            or not nearly(old_change['change_bp'], changed['lower_bp'])
+            or not nearly(old_change['change_bp'], changed['upper_bp'])
+            or not nearly(old_change['before_lower'], changed['previous_lower'])
+            or not nearly(old_change['before_upper'], changed['previous_upper'])
+            or not nearly(old_change['after_lower'], fed['lower'])
+            or not nearly(old_change['after_upper'], fed['upper'])):
+        raise ValueError('Previous verified change no longer agrees with FRED')
+    pending = dict(latest, effective_date=effective, implementation_url=url,
+                   before_lower=prior['lower'], before_upper=prior['upper'],
+                   next_scheduled_decision_date=next_scheduled, fred_as_of=fed['as_of'])
+    old_pending = previous.get('pending_meeting') or {}
+    if old_pending and old_pending['date'] > latest['date']:
+        raise ValueError('Pending meeting moved backwards')
+    return dict(previous, pending_meeting=pending)
+
+
+def build(fomc_pages: dict[str, str], fed: dict, calendar_html: str, today: dt.date, previous: dict | None = None) -> dict:
     # Annual press-release archives are the authority for recognizing a new meeting.
     links = []
     for year, html in fomc_pages.items():
@@ -252,14 +316,18 @@ def build(fomc_pages: dict[str, str], fed: dict, calendar_html: str, today: dt.d
     if not last_pair or len(meetings) < 2:
         raise ValueError('최근 금리 변경회의를 공식 성명서에서 확인하지 못했습니다.')
     latest = meetings[0]
-    if not nearly(latest['lower'], fed['lower']) or not nearly(latest['upper'], fed['upper']):
-        raise ValueError('새 FOMC 발표는 발견됐지만 FRED의 최신 금리와 아직 일치하지 않습니다. 다음 갱신 때 재확인합니다.')
-    last, before = last_pair
-    changed_at = effective_date_for(last, before, fed)
     dates = schedule_dates(calendar_html, today)
     next_scheduled = next((x for x in dates if x > latest['date']), None)
     if not next_scheduled:
         raise ValueError('공식 FOMC 일정에서 다음 회의 날짜를 확인하지 못했습니다. 기존 자료를 보호합니다.')
+    if not nearly(latest['lower'], fed['lower']) or not nearly(latest['upper'], fed['upper']):
+        return make_pending(previous or {}, latest, meetings[1], fed, next_scheduled, today)
+    last, before = last_pair
+    changed_at = effective_date_for(last, before, fed)
+    if latest['action'] != 'hold' and (previous or {}).get('latest_meeting', {}).get('date') != latest['date']:
+        official_effective, _ = implementation_info(latest)
+        if changed_at != official_effective or fed['as_of'] < official_effective:
+            raise ValueError('Official implementation date and FRED change date disagree')
     return {
         'series': 'FOMC',
         'source': 'Board of Governors of the Federal Reserve System - FOMC statements',
@@ -279,7 +347,12 @@ def build(fomc_pages: dict[str, str], fed: dict, calendar_html: str, today: dt.d
 
 def main():
     print('연준 FOMC 공식 발표문 자동 수집 시작 (Fed 금리 시계열 교차검증)', flush=True)
-    today = dt.datetime.now(dt.timezone.utc).date()
+    parser = argparse.ArgumentParser(description='Official FOMC collection; no writes in --check-live mode')
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument('--check-live', action='store_true')
+    modes.add_argument('--apply', action='store_true')
+    args = parser.parse_args()
+    today = dt.datetime.now(ZoneInfo('America/New_York')).date()
     fed = validate_fed(FED_FILE)
     pages = {}
     for year in (today.year, today.year - 1):
@@ -287,8 +360,8 @@ def main():
         pages[str(year)] = download(ARCHIVE.format(year=year))
     print('  연준 공식 회의 일정 확인...', flush=True)
     schedule = download(CALENDAR)
-    result = build(pages, fed, schedule, today)
     previous = json.loads(OUTPUT.read_text(encoding='utf-8')) if OUTPUT.exists() else {}
+    result = build(pages, fed, schedule, today, previous)
 
     # Record the first verification time only when a genuinely NEW meeting
     # replaces a previously verified meeting. Never restart the 24h timer
@@ -298,6 +371,10 @@ def main():
     old_date = prior_meeting.get('date')
     new_date = current_meeting['date']
 
+    old_pending = previous.get('pending_meeting') or {}
+    new_pending = result.get('pending_meeting') or {}
+    if old_pending and max(new_date, new_pending.get('date', new_date)) < old_pending['date']:
+        raise ValueError('Official archive regressed behind the pending announcement')
     if old_date and new_date < old_date:
         raise ValueError('Official meeting date moved backwards; preserve prior verified JSON')
 
@@ -313,7 +390,11 @@ def main():
         )
 
     # Don't make a new commit every day if the verified meeting and calendar haven't changed.
-    compare_keys = ('latest_meeting', 'last_change_meeting', 'next_scheduled_decision_date')
+    if args.check_live:
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        print('PASS: official FOMC announcement and FRED state checked; no file written. State: ' + ('pending' if result.get('pending_meeting') else 'verified'))
+        return
+    compare_keys = ('latest_meeting', 'last_change_meeting', 'next_scheduled_decision_date', 'pending_meeting')
     if all(result.get(k) == previous.get(k) for k in compare_keys):
         print('성공: 기존 FOMC 결과가 최신입니다. 데이터 변경 없음.')
     else:
@@ -325,6 +406,9 @@ def main():
         finally:
             temp.unlink(missing_ok=True)
         print('성공: 새로운 FOMC 공식 회의 결과 저장:', OUTPUT)
+    pending = result.get('pending_meeting')
+    if pending:
+        print(f"PENDING: official FOMC {pending['date']} · {pending['lower']:.2f}~{pending['upper']:.2f}% · FRED as of {pending['fred_as_of']} · effective {pending['effective_date']}")
     latest = result['latest_meeting']
     action = {'hold': '동결', 'hike': '인상', 'cut': '인하'}[latest['action']]
     print(f"  최근 FOMC {latest['date']} · {action} ({latest['change_bp']:+g}bp) · {latest['lower']:.2f}~{latest['upper']:.2f}%")

@@ -30,6 +30,14 @@
 .fed-asof b{color:#4a5d7b;font-size:12px}
 @media(max-width:670px){.fed-event{padding:15px}.fed-event-main strong{font-size:18px}.fed-asof{padding:11px 12px}}
 
+/* ML_V43051_FOMC_PENDING: full-width row only while awaiting FRED. */
+.ml-fed-pending-line{grid-column:1/-1;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;border-top:1px solid #edf1f6;padding:8px 2px 2px;font-size:11px;font-weight:750;color:#64748b;white-space:normal}
+.ml-fed-pending-line b{font-variant-numeric:tabular-nums;font-size:12px;white-space:nowrap}
+.ml-fed-pending-observed{font-size:10px;font-weight:650;color:#8290a4;white-space:normal}
+.ml-fed-pending .ml-checked{white-space:normal}
+.fed-event.pending{background:#fffcf5;border-color:#eadfc8}
+.fed-pending-notice{font-size:12px;color:#a67824;font-weight:750;margin:9px 0 0;line-height:1.7}
+
 /* V4.7 — 상세차트 기간 버튼 / Fed 공식 날짜 툴팁 */
 .ml-detail-period{display:flex;flex-wrap:wrap;gap:6px;padding:0 12px 12px;}
 .ml-detail-period .period-btn{padding:7px 12px;font-size:12px;min-width:42px;}
@@ -282,6 +290,7 @@ if(d.id==='BOK'){
   }
   if(d.id==='FED'){
     const r=d.targetRange,latest=validLatestFomc();
+    if(validPendingFomc())return {c:'price-flat ml-fed-pending-observed',text:'최근 관측 금리'};
     if(latest){
       const action=latest.action==='hold'?'동결':latest.action==='hike'?'인상':'인하';
       const bp=latest.change_bp;
@@ -303,16 +312,50 @@ if(d.id==='BOK'){
   else text=sign(pct)+number(pct,2)+'%';
   return {c:dif.c,text};
 }
+// ML_V43051_FOMC_PENDING: official decision is not a FRED observation.
+function mlFedDay(x){
+  if(typeof x!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(x))return false;
+  const t=Date.parse(x+'T00:00:00Z');return Number.isFinite(t)&&new Date(t).toISOString().slice(0,10)===x;
+}
+function mlFedToday(){
+  const p=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()).map(x=>[x.type,x.value]));
+  return `${p.year}-${p.month}-${p.day}`;
+}
+function mlFedDayGap(a,b){return (Date.parse(a+'T00:00:00Z')-Date.parse(b+'T00:00:00Z'))/86400000;}
+function mlFedSame(a,b){return Number.isFinite(a)&&Number.isFinite(b)&&Math.abs(a-b)<.0001;}
+function mlFedRange(lo,hi){return Number.isFinite(lo)&&Number.isFinite(hi)&&lo>=0&&hi<=25&&hi>lo&&hi-lo<=1;}
+function mlFedDecisionUrl(day,suffix='a'){return 'https://www.federalreserve.gov/newsevents/pressreleases/monetary'+day.replaceAll('-','')+suffix+'.htm';}
+function mlPendingFomcShape(info){
+  const p=info?.pending_meeting,m=info?.latest_meeting;
+  if(!p||!m||info.series!=='FOMC')return null;
+  if(![p.date,p.effective_date,p.fred_as_of,p.next_scheduled_decision_date,m.date].every(mlFedDay))return null;
+  if(p.date<=m.date||p.date>mlFedToday()||p.next_scheduled_decision_date<=p.date||p.fred_as_of>=p.effective_date||mlFedDayGap(p.effective_date,p.date)<0||mlFedDayGap(p.effective_date,p.date)>7||mlFedDayGap(p.date,p.fred_as_of)>7)return null;
+  if(p.statement_url!==mlFedDecisionUrl(p.date)||p.implementation_url!==mlFedDecisionUrl(p.date,'a1')||'first_verified_at_utc' in p)return null;
+  if(!mlFedRange(p.lower,p.upper)||!mlFedRange(p.before_lower,p.before_upper)||!mlFedSame(p.before_lower,m.lower)||!mlFedSame(p.before_upper,m.upper)||!mlFedSame((p.lower-p.before_lower)*100,p.change_bp)||!mlFedSame((p.upper-p.before_upper)*100,p.change_bp))return null;
+  if(!((p.action==='hike'&&p.change_bp>0)||(p.action==='cut'&&p.change_bp<0)))return null;
+  return p;
+}
+function validPendingFomc(){
+  const p=mlPendingFomcShape(fomcDecision),r=BY_ID.FED.targetRange;
+  if(!p||!r?.connected||!mlFedDay(r.asOf)||r.asOf<p.fred_as_of||r.asOf>=p.effective_date||!mlFedSame(r.lower,p.before_lower)||!mlFedSame(r.upper,p.before_upper))return null;
+  if(mlFedDayGap(mlFedToday(),p.effective_date)>3)return null;
+  return p;
+}
 function validLatestFomc(){
-  const latest=fomcDecision?.latest_meeting;
-  if(!latest)return null;
-  const r=BY_ID.FED.targetRange;
-  // Never display a stale meeting outcome beside a different official current target range.
-  if(r?.connected&&(Math.abs(r.lower-latest.lower)>.001||Math.abs(r.upper-latest.upper)>.001))return null;
-  // Once the next scheduled decision date passes, do not silently present the old outcome as the newest meeting.
-  if(fomcDecision.next_scheduled_decision_date&&new Date().toISOString().slice(0,10)>fomcDecision.next_scheduled_decision_date)return null;
+  // Even an expired/mismatched pending record must not revive the prior meeting.
+  if(fomcDecision?.pending_meeting)return null;
+  const latest=fomcDecision?.latest_meeting,r=BY_ID.FED.targetRange;
+  if(!latest||!r?.connected||!mlFedDay(latest.date)||latest.date>mlFedToday()||latest.statement_url!==mlFedDecisionUrl(latest.date)||!mlFedRange(latest.lower,latest.upper)||!mlFedSame(r.lower,latest.lower)||!mlFedSame(r.upper,latest.upper))return null;
+  if(!['hold','hike','cut'].includes(latest.action)||!Number.isFinite(latest.change_bp)||(latest.action==='hold'?latest.change_bp!==0:latest.action==='hike'?latest.change_bp<=0:latest.change_bp>=0))return null;
+  if(fomcDecision.next_scheduled_decision_date&&mlFedToday()>fomcDecision.next_scheduled_decision_date)return null;
   return latest;
 }
+function mlFedBp(bp){return (bp>0?'+':'')+number(bp,Number.isInteger(bp)?0:2)+'bp';}
+function mlPendingFomcRow(p){
+  if(!p)return '';
+  return `<span class="ml-fed-pending-line"><span>신규 FOMC 결정</span><b class="${p.action==='hike'?'price-up':'price-down'}">${shortNumRange(p.lower,p.upper)} (${mlFedBp(p.change_bp)})</b></span>`;
+}
+
 function officialStatementLink(raw){
   return /^https:\/\/www\.federalreserve\.gov\/newsevents\/pressreleases\/monetary\d{8}a\.htm$/.test(raw||'')?raw:null;
 }
@@ -342,7 +385,7 @@ function mlRateDataDate(v){
   const yearPart=year===new Date().getFullYear()?'':year+'년 ';
   return '데이터 기준일 '+yearPart+Number(m[2])+'월 '+Number(m[3])+'일';
 }
-function metricRow(d,home=false){if(d.id==='RBA'&&!d.real)return `<button class="metric-row" onclick="openDetail('RBA')"><span class="metric-name">호주 RBA 기준금리<span class="metric-sub">🇦🇺 호주 · RBA 공식 연동 대기</span></span><span class="metric-value">—</span><span class="metric-chg">—</span><span class="row-mini"></span></button>`;const dif=conciseChange(d);const latest=d.id==='FED'?validLatestFomc():null;const sub=home?'':`<span class="metric-sub">${flags[d.region]} ${countryNames[d.region]} · ${d.real?(d.cat==='금리·채권·신용시장'?mlRateDataDate(d.asOf):mlShortSourceDay(d.asOf,d.id)):['LPR1','LPR5'].includes(d.id)?'공식 LPR 연동 대기':d.id==='BOK'?'ECOS 연동 대기':d.id==='ECB'?'ECB 공식 연동 대기':d.id==='CGB10'?'공식 ChinaBond 연동 대기':(d.cat==='금리·채권·신용시장'?'시연 데이터 · 실제 기준일 없음':d.freq+'별 데모')}${latest?' · FOMC '+latest.date.slice(5).replace('-','.') : ''}</span>`;return `<button class="metric-row" onclick="openDetail('${d.id}')" title="${safe(d.name)} 상세 보기"><span class="metric-name">${safe(d.name)}${sub}${typeof window.mlRefreshBadge==='function'?window.mlRefreshBadge(d):''}</span><span class="row-mini">${sparkSVG(d)}</span><span class="metric-value">${valueText(d)}</span><span class="metric-chg ${dif.c}" ${dif.note?`title="${safe(dif.note)}"`:""}>${dif.text}</span></button>`}
+function metricRow(d,home=false){if(d.id==='RBA'&&!d.real)return `<button class="metric-row" onclick="openDetail('RBA')"><span class="metric-name">호주 RBA 기준금리<span class="metric-sub">🇦🇺 호주 · RBA 공식 연동 대기</span></span><span class="metric-value">—</span><span class="metric-chg">—</span><span class="row-mini"></span></button>`;const dif=conciseChange(d);const latest=d.id==='FED'?validLatestFomc():null;const pending=d.id==='FED'?validPendingFomc():null;const sub=home?'':`<span class="metric-sub">${flags[d.region]} ${countryNames[d.region]} · ${d.real?(d.cat==='금리·채권·신용시장'?mlRateDataDate(d.asOf):mlShortSourceDay(d.asOf,d.id)):['LPR1','LPR5'].includes(d.id)?'공식 LPR 연동 대기':d.id==='BOK'?'ECOS 연동 대기':d.id==='ECB'?'ECB 공식 연동 대기':d.id==='CGB10'?'공식 ChinaBond 연동 대기':(d.cat==='금리·채권·신용시장'?'시연 데이터 · 실제 기준일 없음':d.freq+'별 데모')}${latest?' · FOMC '+latest.date.slice(5).replace('-','.') : ''}</span>`;return `<button class="metric-row${pending?' ml-fed-pending':''}" onclick="openDetail('${d.id}')" title="${safe(d.name)} 상세 보기"><span class="metric-name">${safe(d.name)}${sub}${typeof window.mlRefreshBadge==='function'?window.mlRefreshBadge(d):''}</span><span class="row-mini">${sparkSVG(d)}</span><span class="metric-value">${valueText(d)}</span><span class="metric-chg ${dif.c}" ${dif.note?`title="${safe(dif.note)}"`:""}>${dif.text}</span>${mlPendingFomcRow(pending)}</button>`}
 function renderHome(){const ids=['KOSPI','SP500','NASDAQ','USDKRW','UST10','DXY','WTI','GOLD','VIX','KR_CPI','US_CPI','KR_LEI'];document.getElementById('overview-cards').innerHTML=ids.map(id=>{const d=BY_ID[id],dif=conciseChange(d);return `<button class="market-card" onclick="openDetail('${id}')"><div class="line1"><span class="flag">${flags[d.region]}</span><span class="metric-title">${safe(d.name)}${d.real?' <small style="color:#168065;font-size:9px;">● 공식</small>':''}</span><span style="color:#bec7d5">↗</span></div><div class="amount">${number(d.value,d.digits)}<span style="font-size:10px;color:#a0aabc;font-weight:600;margin-left:3px">${d.unit}</span></div><span class="change ${dif.c}">${dif.text}</span><div class="mini-wrap">${sparkSVG(d)}</div></button>`}).join('');const homePick=[['KR_LEI','US_PMI','CN_IP'],['KR_CPI','US_CPI','EA_HICP'],['KR_UNEMP','US_NFP','JP_WAGE'],['KR_M2','FED_ASSETS','CN_TSF'],['UST10','KTB10','BOJ'],['USDKRW','USDJPY','DXY'],['KOSPI','SP500','VIX'],['WTI','GOLD','COPPER']];document.getElementById('category-summaries').innerHTML=categories.map((cat,i)=>`<div class="panel category-panel"><div class="section-heading" style="margin-bottom:7px"><h2 class="section-title"><span class="cat-dot" style="background:${['#457ee2','#f2a344','#26a787','#885cc0','#4c659c','#2f9aad','#d65a70','#c98745'][i]}"></span>${cat}</h2><button class="more" onclick="goSector(${i})">더보기 →</button></div>${homePick[i].map(id=>metricRow(BY_ID[id],true)).join('')}</div>`).join('');const compact=newsDemo.slice(0,6).map((n,i)=>`<button class="news-entry" onclick="navigate('news')"><div class="news-time"><span class="news-badge">${n[0]}</span>시연 뉴스 ${i+1} · ${n[1]}</div><p class="news-text">${n[2]}</p></button>`).join('');document.getElementById('news-side-list').innerHTML=compact;document.getElementById('news-big-list').innerHTML=newsDemo.map((n,i)=>`<div class="news-entry" style="cursor:default"><div class="news-time"><span class="news-badge">${n[0]}</span>데모 콘텐츠 · ${n[1]}</div><p class="news-text">${n[2]}</p><p class="source-note" style="margin:8px 0 0">실제 뉴스 기사 아님 · 향후 원문 링크와 발행시각이 표시될 예정</p></div>`).join('')}
 function navigate(p){document.querySelectorAll('.page').forEach(x=>x.classList.toggle('active',x.id===p));document.querySelectorAll('[data-nav]').forEach(x=>x.classList.toggle('active',x.dataset.nav===p));window.scrollTo({top:0,behavior:'instant'});location.hash=p==='home'?'home':p;if(p==='sectors')renderSectors();if(p==='compare')renderCompare()}function goSector(i){sectorIndex=i;region='all';document.getElementById('region-filter').value='all';navigate('sectors')}function setRegion(v){region=v;renderSectors()}function renderSectors(){document.getElementById('sector-tabs').innerHTML=categories.map((c,i)=>`<button class="category-pill ${i===sectorIndex?'active':''}" onclick="sectorIndex=${i};renderSectors()">${c}</button>`).join('');document.getElementById('catalog-heading').textContent=categories[sectorIndex];const filtered=D.filter(d=>d.cat===categories[sectorIndex]&&(region==='all'||d.region===region));const officialCount=filtered.filter(d=>d.real).length;const sampleCount=filtered.filter(d=>!d.real&&!d.compareRequiresOfficial).length;const pendingCount=filtered.filter(d=>!d.real&&d.compareRequiresOfficial).length;document.getElementById('catalog-count').textContent=`지표 ${filtered.length}개 · 공식 ${officialCount}개${sampleCount?' · 시연 '+sampleCount+'개':''}${pendingCount?' · 공식 연동 대기 '+pendingCount+'개':''}`;document.getElementById('catalog-list').innerHTML=filtered.length?filtered.map(x=>metricRow(x)).join(''):'<div class="empty">선택한 국가에 해당하는 시연 지표가 없습니다.</div>'}
 function daysSpan(){return{'1M':31,'3M':92,'6M':184,'1Y':366,'3Y':1096,'5Y':1828,'10Y':3653,'ALL':36500}[period]||1828}
@@ -712,7 +755,7 @@ function openDetail(id){
 if(id==='BOK'){if(typeof openBokPolicyDetail==='function')return openBokPolicyDetail(d);}
   if(id==='FED'&&d.targetRange){
     const r=d.targetRange,connected=!!r.connected;
-    const latest=validLatestFomc(),lastChange=r.lastChange;
+    const pending=validPendingFomc(),latest=pending||validLatestFomc(),lastChange=r.lastChange;
     const changeBp=lastChange?.upperBp;
     const fomcLast=fomcDecision?.last_change_meeting;
     const matchedChange=fomcLast&&lastChange&&fomcLast.effective_date===lastChange.date&&Math.abs(fomcLast.change_bp-changeBp)<.01;
@@ -725,9 +768,10 @@ if(id==='BOK'){if(typeof openBokPolicyDetail==='function')return openBokPolicyDe
     const meetingDelta=latest?(latest.change_bp>0?'+':'')+number(latest.change_bp,0)+'bp':'—';
     const meetingClass=latest?.action==='hike'?'price-up':latest?.action==='cut'?'price-down':'price-flat';
     const matchingMeetingRange=latest?shortNumRange(latest.lower,latest.upper):'';
-    const meetingCard=`<div class="fed-event latest"><div class="fed-event-head"><span class="fed-event-label">① 가장 최근에 확인된 FOMC 회의 결과</span><span class="fed-event-date">${latest?safe(latest.date):'공식 발표 확인 중'}</span></div>
+    const meetingCard=`<div class="fed-event latest${pending?' pending':''}"><div class="fed-event-head"><span class="fed-event-label">① 가장 최근에 확인된 FOMC 회의 결과</span><span class="fed-event-date">${latest?safe(latest.date):'공식 발표 확인 중'}</span></div>
       <div class="fed-event-main"><strong>${meetingLabel}</strong><span class="fed-event-delta ${meetingClass}">${meetingDelta}</span></div>
       <p class="fed-event-desc">${latest?`연준이 기준금리 목표범위를 ${matchingMeetingRange}로 ${latest.action==='hold'?'유지하기로 결정했습니다.':'조정했습니다.'}`:'Fed 공식 회의 발표 자료를 불러오지 못했거나 갱신 확인이 필요합니다. 이전 회의 결과를 최신 결정으로 표시하지 않습니다.'}</p>
+      ${pending?`<p class="fed-event-desc">기존 관측 금리 ${shortNumRange(pending.before_lower,pending.before_upper)} → 신규 결정 금리 ${shortNumRange(pending.lower,pending.upper)}</p><p class="fed-event-desc">공식 적용일 ${safe(pending.effective_date)} (미국 현지) · 다음 결정 예정일 ${safe(pending.next_scheduled_decision_date)}</p><p class="fed-pending-notice">공식 발표 확인 완료 · FRED 신규 금리 반영 대기</p><a class="fed-event-link" target="_blank" rel="noopener noreferrer" href="${pending.implementation_url}">공식 금리 적용 안내문 ↗</a> `:''}
       ${meetingUrl?`<a class="fed-event-link" target="_blank" rel="noopener noreferrer" href="${meetingUrl}">FOMC 공식 발표문 ↗</a>`:''}</div>`;
     const changeDate=lastChange?safe(lastChange.date):'—';
     const decisionDate=matchedChange?safe(fomcLast.date):null;
@@ -742,13 +786,13 @@ if(id==='BOK'){if(typeof openBokPolicyDetail==='function')return openBokPolicyDe
     const chart=fedVisible.length>2?fedRangeChart(fedVisible):'<div style="padding:25px 18px;text-align:center;color:#8594aa;font-size:13px;line-height:1.8">정책금리 목표범위의 공식 시계열을 불러오는 중이거나 파일이 없습니다.<br>실제 시계열 연결 전에는 가상 차트를 표시하지 않습니다.</div>';
     document.getElementById('detail-drawer').innerHTML=`<div class="drawer-top"><span class="drawer-label">${safe(d.cat)} / 미국</span><button class="drawer-close" onclick="closeDetail()">×</button></div>
     <h1 class="drawer-title">Fed 정책금리(목표범위)</h1>
-    <p class="drawer-sub">🇺🇸 미국 · 연방기금금리 목표범위 · ${connected?'FRED 공식 시계열':'데이터 연동 전 참고값'}</p>
+    <p class="drawer-sub">🇺🇸 미국 · 연방기금금리 목표범위 · ${connected?(pending?'FRED 최근 관측 금리 · '+safe(r.asOf):'FRED 공식 시계열'):'데이터 연동 전 참고값'}</p>
     <div class="detail-price" style="margin-bottom:18px"><strong>${number(r.lower,2)} ~ ${number(r.upper,2)} <span style="font-size:15px;color:#8393aa">%</span></strong></div>
     <div class="fed-policy-events">${meetingCard}${rateCard}</div>
     <div class="fed-asof"><span>③ 공식 금리 데이터 관측일</span><b>${connected?safe(r.asOf):'연동 전 · 확인 필요'}</b></div>
     <div class="detail-chart"><div style="display:flex;justify-content:space-between;gap:8px;padding:5px 12px 7px"><b>목표금리 하한·상한 ${detailPeriod} 추이</b><span style="font-size:11px;color:#9cabbc">${connected?'연준 공식 원자료 · FRED 제공':'연동 전 참고값'}</span></div>${detailPeriodButtons()}${chart}</div>
     <div class="drawer-section"><h3>이 지표는 무엇인가요?</h3><p>연방공개시장위원회(FOMC)가 정하는 연방기금금리 목표 범위입니다. 하한·상한 모두 정책결정에 따라 바뀌며, 하루하루 거래되는 국채시장금리와 구분해야 합니다.</p></div>
-    <div class="drawer-section"><h3>회의 결과와 변경 이력을 구분해 보세요</h3><p>① <b>최근 FOMC 회의 결과</b>는 가장 최근에 확인된 회의에서 금리를 인상·인하·동결했는지를 뜻합니다. ② <b>마지막 금리 변경</b>은 실제 목표금리가 바뀐 마지막 시점을 뜻합니다. 동결이 이어져도 마지막 변경 내역은 남습니다. ③ <b>데이터 관측일</b>은 금리 시계열에 저장된 최근 날짜입니다. 세 날짜는 서로 다를 수 있습니다.</p></div>
+    <div class="drawer-section"><h3>회의 결과와 변경 이력을 구분해 보세요</h3><p>① <b>최근 FOMC 회의 결과</b>는 가장 최근에 확인된 회의에서 금리를 인상·인하·동결했는지를 뜻합니다. ② <b>마지막 금리 변경</b>은 FRED 시계열에서 확인된 마지막 변경을 뜻합니다. 동결이 이어져도 마지막 변경 내역은 남습니다. ③ <b>데이터 관측일</b>은 금리 시계열에 저장된 최근 날짜입니다. 세 날짜는 서로 다를 수 있습니다.</p></div>
     <div class="drawer-section"><h3>데이터 출처 및 기준</h3><p class="source-note">${connected?`연준 공식 원자료 · FRED DFEDTARL(하한), DFEDTARU(상한) · 관측일 ${safe(r.asOf)}.`:'FRED 금리 시계열을 아직 읽지 못했습니다.'} ${latest?'회의 결과: Fed 공식 FOMC 성명서.':'회의 결과: 최신 공식 발표 확인 대기.'} <a href="https://fred.stlouisfed.org/series/DFEDTARL" target="_blank" rel="noopener noreferrer">하한 원자료 ↗</a> · <a href="https://fred.stlouisfed.org/series/DFEDTARU" target="_blank" rel="noopener noreferrer">상한 원자료 ↗</a></p><p class="fed-event-foot">회의 결정 정보는 별도의 공식 발표 기록에서 읽습니다. 현재 제공하는 회의 기록은 확인된 발표 시점 기준이며, 새 FOMC 발표 후 최신 자료가 반영되기 전에는 갱신 대기라고 표시합니다.</p></div>
     <div class="drawer-actions"><button class="primary-btn" onclick="addDetailToCompare('FED')" ${connected?'':'disabled title="시계열 연동 후 비교 가능"'}>＋ 비교차트에 추가</button><button class="secondary-btn" onclick="closeDetail()">목록으로 돌아가기</button></div>`;
     document.getElementById('detail-cover').classList.add('open');document.body.style.overflow='hidden';if(fedVisible.length>2)installFedHover(fedVisible);return;
@@ -884,6 +928,7 @@ async function loadOfficialFomcDecision(){
        throw Error('invalid official FOMC meeting snapshot');
     if(c&&(!dateOK(c.date)||!dateOK(c.effective_date)||!Number.isFinite(c.change_bp)||!officialStatementLink(c.statement_url)))
        throw Error('invalid last-change meeting');
+    if('pending_meeting' in info&&!mlPendingFomcShape(info))throw Error('invalid pending FOMC evidence');
     fomcDecision=info;
     renderHome();renderSectors();
     if(document.getElementById('detail-cover').classList.contains('open')&&detailId==='FED')openDetail('FED');
