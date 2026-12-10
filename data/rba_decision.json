@@ -1,7 +1,7 @@
 {
   "series": "RBA_DECISION",
   "country": "AU",
-  "source": "Reserve Bank of Australia (official Monetary Policy Decisions listing and Board statement)",
+  "source": "Reserve Bank of Australia (official Monetary Policy Decisions listing, Board statements and meeting calendar; policy target history cross-check)",
   "source_url": "https://www.rba.gov.au/monetary-policy/int-rate-decisions/2026/",
   "latest_meeting": {
     "date": "2026-12-08",
@@ -12,5 +12,16 @@
     "change_bp": 0.0,
     "statement_url": "https://www.rba.gov.au/media-releases/2026/mr-26-33.html"
   },
+  "last_change_decision": {
+    "date": "2026-11-03",
+    "effective_date": "2026-11-04",
+    "action": "hike",
+    "before": 4.6,
+    "after": 4.85,
+    "change_bp": 25.0,
+    "statement_url": "https://www.rba.gov.au/media-releases/2026/mr-26-30.html"
+  },
+  "calendar_url": "https://www.rba.gov.au/schedules-events/board-meeting-schedules.html",
+  "next_scheduled_meeting_start": "2027-02-08",
   "next_scheduled_decision_date": "2027-02-09"
 }

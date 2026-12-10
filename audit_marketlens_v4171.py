@@ -422,77 +422,62 @@ def check_fomc_decision(data, out):
 
 
 
-def check_rba_decision(data, out, data_dir):
-    """Validate stored RBA meeting evidence, not the current live decision."""
-    if not isinstance(data, dict) or data.get('series') != 'RBA_DECISION' or data.get('country') != 'AU':
-        out['errors'].append('RBA 결정 JSON의 series/country 식별자 오류')
-        return
-    m = data.get('latest_meeting')
-    if not isinstance(m, dict):
-        out['errors'].append('RBA latest_meeting 객체가 없습니다')
-        return
-    meeting_day = check_date(m.get('date'), 'latest_meeting.date', out)
-    effective_day = check_date(m.get('effective_date'), 'latest_meeting.effective_date', out)
-    if meeting_day and effective_day:
-        if m.get('action') == 'hold':
-            if effective_day > meeting_day:
-                out['errors'].append('RBA 동결 회의에서 기존 금리 적용일이 회의일보다 늦음')
-        elif effective_day < meeting_day:
-            out['errors'].append('RBA 금리 변경 적용일이 회의일보다 빠름')
-    before = check_rate(m.get('before'), 'latest_meeting.before', out)
-    after = check_rate(m.get('after'), 'latest_meeting.after', out)
-    bp = check_rate(m.get('change_bp'), 'latest_meeting.change_bp', out)
-    action = m.get('action')
-    if action not in ('hike', 'cut', 'hold'):
-        out['errors'].append('RBA action은 hike/cut/hold 중 하나여야 함')
-    for label, val in (('before', before), ('after', after)):
-        if val is not None and not -5 <= val <= 30:
-            out['errors'].append(f'RBA {label} 금리 비정상 범위: {val}')
-    if before is not None and after is not None and bp is not None:
-        actual = round((after - before) * 100, 4)
-        if abs(actual - bp) > 0.11:
-            out['errors'].append(f'RBA 금리 변동 계산 불일치: {actual:+.2f}bp vs {bp:+.2f}bp')
-        expected = 'hike' if bp > 0.1 else 'cut' if bp < -0.1 else 'hold'
-        if action in ('hike', 'cut', 'hold') and expected != action:
-            out['errors'].append(f'RBA 액션과 변동폭 불일치: {action}, {bp}bp')
-    url = m.get('statement_url')
-    if not isinstance(url, str) or not re.fullmatch(r'https://www\.rba\.gov\.au/media-releases/\d{4}/mr-\d{2}-\d{2}\.html', url):
-        out['errors'].append('RBA 공식 발표문 링크의 형식/호스트 오류')
-    source_url = data.get('source_url')
-    if not isinstance(source_url, str) or not source_url.startswith('https://www.rba.gov.au/'):
-        out['warnings'].append('RBA 공식 자료 출처 URL 확인 필요')
-    next_day = None
-    if data.get('next_scheduled_decision_date') is not None:
-        next_day = check_date(data['next_scheduled_decision_date'], 'next_scheduled_decision_date', out, allow_future=True)
-        if meeting_day and next_day and next_day <= meeting_day:
-            out['errors'].append('RBA 다음 회의 예정일이 마지막 회의일 이후가 아님')
-    if meeting_day:
-        out['notes'].append(f'RBA 마지막 저장 회의 {meeting_day} / {action} / {before} → {after}% / {bp}bp')
-    if next_day and out['today'] >= next_day:
-        out['warnings'].append(f'다음 RBA 회의 예정일 {next_day} 도달: 새 공식 발표를 별도 확인해야 함 (저장 발표가 틀렸다는 뜻은 아님)')
-    # Cross-check only the effective-date value, not other future policy decisions.
-    path = data_dir / 'rba_policy.json'
-    if not path.is_file():
-        out['warnings'].append('교차 확인용 rba_policy.json을 찾지 못함')
-        return
+# ML_V4305_RBA_DECISION — official decision/calendar evidence and effective-date history.
+def check_rba_decision(data,out,data_dir):
+    errors,warnings=out['errors'],out['warnings']; today=out['today']
+    if not isinstance(data,dict) or data.get('series')!='RBA_DECISION' or data.get('country')!='AU':
+        errors.append('RBA decision identity invalid');return
+    def day(s):
+        d=parse_day(s)
+        return d if isinstance(s,str) and d and str(d)==s else None
+    def close(a,b):return abs(a-b)<.001
+    def meeting(m,label):
+        if not isinstance(m,dict):errors.append(label+' missing');return False
+        d,e=day(m.get('date')),day(m.get('effective_date')); a=m.get('action')
+        b,c,bp=(finite(m.get(k)) for k in ('before','after','change_bp'))
+        u=re.fullmatch(r'https://www\.rba\.gov\.au/media-releases/(20\d{2})/mr-(\d{2})-\d{2}\.html',str(m.get('statement_url','')))
+        ok=bool(d and e and d<=today and e<=today and u and u[1]==str(d.year) and u[2]==d.strftime('%y') and None not in (b,c,bp))
+        if ok:
+            ok=all(isinstance(m[k],(int,float)) and not isinstance(m[k],bool) for k in ('before','after','change_bp')) and 0<=b<=20 and 0<=c<=20 and abs(bp)<=200 and close((c-b)*100,bp) and ((a=='hold' and close(bp,0) and e<=d) or (a in ('hike','cut') and (bp>0 if a=='hike' else bp<0) and 0<=(e-d).days<=7))
+        if 'first_verified_at_utc' in m:
+            try:
+                t=datetime.strptime(m['first_verified_at_utc'],'%Y-%m-%dT%H:%M:%SZ').replace(tzinfo=timezone.utc)
+                if not d or t.date()<d-timedelta(days=1) or t>datetime.now(timezone.utc)+timedelta(minutes=5):ok=False
+            except (ValueError,TypeError):ok=False
+        if not ok:errors.append(label+' invalid date/action/rate/official URL/timestamp')
+        return bool(ok)
+    m,c=data.get('latest_meeting'),data.get('last_change_decision')
+    if not (meeting(m,'RBA latest_meeting') & meeting(c,'RBA last_change_decision')):return
+    md,cd,eff,start,nxt=(day(v) for v in (m['date'],c['date'],c['effective_date'],data.get('next_scheduled_meeting_start'),data.get('next_scheduled_decision_date')))
+    if data.get('calendar_url')!='https://www.rba.gov.au/schedules-events/board-meeting-schedules.html' or data.get('source_url')!='https://www.rba.gov.au/monetary-policy/int-rate-decisions/'+str(md.year)+'/':errors.append('RBA official calendar/index URL invalid')
+    if c['action']=='hold' or cd>md or m['effective_date']!=c['effective_date'] or not close(m['after'],c['after']) or not start or not nxt or not md<start<=nxt or (nxt-start).days>7:
+        errors.append('RBA decision/effective/next meeting chronology inconsistent');return
+    if m['action']=='hold':
+        if cd>=md or eff>md:errors.append('RBA hold precedes or coincides with last change decision')
+    elif any(m[k]!=c[k] for k in ('date','action','before','after','change_bp','effective_date','statement_url')):errors.append('RBA latest change differs from last change decision')
+    if nxt<=today:warnings.append('RBA scheduled meeting reached: latest statement requires reconfirmation')
     try:
-        policy = json.loads(path.read_text(encoding='utf-8-sig'))
-        points = policy.get('points') if isinstance(policy, dict) else None
-        if not isinstance(points, list):
-            out['warnings'].append('RBA 정책금리 시계열 points 구조를 교차 확인할 수 없음')
-            return
-        matches = [p for p in points if isinstance(p, dict) and parse_day(p.get('date')) == effective_day]
-        if after is not None and len(matches) == 1:
-            target = finite(matches[0].get('value'))
-            if target is None or abs(target-after)>0.011:
-                out['errors'].append('RBA 회의 결정 금리와 정책금리 적용일 자료가 일치하지 않음')
-        elif not matches:
-            out['notes'].append('RBA 적용일에 금리 변경 기록이 없는 회의일 수 있어 직접 비교 생략')
+        policy=json.loads((data_dir/'rba_policy.json').read_text(encoding='utf-8-sig'))
+        if policy.get('series')!='RBA_POLICY' or policy.get('country')!='AU' or policy.get('frequency')!='policy_effective_dates':raise ValueError('policy identity')
+        rows=policy['points']; dates=[day(p['date']) for p in rows]; vals=[finite(p['value']) for p in rows]
+        if len(rows)<2 or None in dates or None in vals or dates!=sorted(set(dates)) or dates[-1]>today or policy.get('as_of')!=str(dates[-1]) or any(not 0<=v<=20 for v in vals):raise ValueError('policy chronology/rates invalid')
+        changes=[i for i in range(1,len(rows)) if not close(vals[i],vals[i-1])]
+        matches=[i for i in changes if dates[i]==eff]
+        if len(matches)!=1:errors.append('RBA historical change effective date absent in policy history')
         else:
-            out['warnings'].append('RBA 정책금리 적용일 중복 항목 검증 필요')
-    except Exception as exc:
-        out['warnings'].append('RBA 정책금리 파일 교차 확인 실패: '+str(exc)[:90])
-    out['notes'].append('회의의 실제 최신성·발표문 진위는 외부 원문 확인이 필요함')
+            i=matches[0]
+            if not close(vals[i-1],c['before']) or not close(vals[i],c['after']):errors.append('RBA historical decision does not match policy history')
+            elif changes[-1]!=i or not close(vals[-1],m['after']):warnings.append('RBA policy history newer than saved decision: latest meeting pending')
+        if m['action']=='hold':
+            at=[v for d,v in zip(dates,vals) if d<=md]
+            if not at or not close(at[-1],m['after']):errors.append('RBA hold does not match historical policy rate')
+        # A hold may be announced a day before the official table row; F1 fallback
+        # may publish only change dates. Never require a fabricated hold observation.
+        out['notes'].append(f'RBA latest official policy record {dates[-1]} (not necessarily a change date)')
+    except (OSError,ValueError,TypeError,KeyError,IndexError) as exc:
+        errors.append('RBA policy cross-check failed: '+str(exc)[:100])
+    out['notes'].append(f"RBA verified meeting {m['date']} / {m['action']} / {m['after']}%; last change {c['date']} (effective {eff}); next {start} ~ {nxt}")
+    out['notes'].append('Stored evidence only; upstream authenticity/freshness checked by separate collector')
 
 
 def check_ecb_dfr(data, out):

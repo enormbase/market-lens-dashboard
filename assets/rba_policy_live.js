@@ -95,22 +95,38 @@
   // A policy-rate time series cannot establish the outcome of a HOLD meeting.
   // Meeting results are loaded only from a separately verified RBA release.
   const sydneyDay=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Australia/Sydney',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
-  function verifiedMeeting(metric){
-    const record=metric.rbaMeeting, meeting=record?.latest_meeting;
-    if(!metric.rbaPolicy?.connected||!meeting)return null;
-    if(!iso(meeting.date)||!iso(meeting.effective_date)||!['hike','cut','hold'].includes(meeting.action)||
-       !Number.isFinite(meeting.before)||!Number.isFinite(meeting.after)||!Number.isFinite(meeting.change_bp)||
-       Math.abs((meeting.after-meeting.before)*100-meeting.change_bp)>.01||
-       Math.abs(metric.value-meeting.after)>.001||meeting.effective_date>metric.asOf||
-       !/^https:\/\/www\.rba\.gov\.au\/media-releases\/\d{4}\/mr-\d{2}-\d{2}\.html$/.test(meeting.statement_url))return null;
-    const days=(dayMs(sydneyDay())-dayMs(meeting.date))/86400000;
-    if(days<0||days>120)return null;
-    // On the next scheduled meeting day, hide the previous result until the
-    // new official media release has actually been verified.
-    if(record.next_scheduled_decision_date && sydneyDay()>=record.next_scheduled_decision_date)return null;
-    const rateAction=meeting.change_bp>0?'hike':meeting.change_bp<0?'cut':'hold';
-    return meeting.action===rateAction ? meeting : null;
+  // ML_V4305_RBA_DECISION: separate official meeting evidence from policy records.
+  const CALENDAR='https://www.rba.gov.au/schedules-events/board-meeting-schedules.html';
+  const ARCHIVE='https://www.rba.gov.au/monetary-policy/int-rate-decisions/';
+  const exactDate=s=>typeof s==='string'&&iso(s)&&Number.isFinite(Date.parse(s))&&new Date(s).toISOString().slice(0,10)===s;
+  const close=(a,b)=>Number.isFinite(a)&&Number.isFinite(b)&&Math.abs(a-b)<.001;
+  const spanDays=(a,b)=>(dayMs(b)-dayMs(a))/86400000;
+  const actionLabel=m=>({hold:'동결',hike:'인상',cut:'인하'}[m.action]);
+  const sourceLink=(url,label)=>`<a class="fed-event-link" href="${url}" target="_blank" rel="noopener noreferrer">${label} ↗</a>`;
+  function validMeeting(m){
+    if(!m||!exactDate(m.date)||!exactDate(m.effective_date)||m.date>sydneyDay()||m.effective_date>sydneyDay()||![m.before,m.after,m.change_bp].every(Number.isFinite)||[m.before,m.after].some(v=>v<0||v>20)||Math.abs(m.change_bp)>200||!close((m.after-m.before)*100,m.change_bp))return false;
+    const u=typeof m.statement_url==='string'&&m.statement_url.match(/^https:\/\/www\.rba\.gov\.au\/media-releases\/(20\d{2})\/mr-(\d{2})-\d{2}\.html$/);
+    if(!u||u[1]!==m.date.slice(0,4)||u[2]!==m.date.slice(2,4))return false;
+    if(m.action==='hold')return close(m.change_bp,0)&&m.effective_date<=m.date;
+    return (m.action==='hike'&&m.change_bp>0||m.action==='cut'&&m.change_bp<0)&&m.date<=m.effective_date&&spanDays(m.date,m.effective_date)<=7;
   }
+  function validSchedule(record){
+    const m=record?.latest_meeting,a=record?.next_scheduled_meeting_start,b=record?.next_scheduled_decision_date;
+    return record?.calendar_url===CALENDAR&&validMeeting(m)&&exactDate(a)&&exactDate(b)&&m.date<a&&a<=b&&spanDays(a,b)<=7;
+  }
+  function matchesLast(metric,c){
+    const last=metric?.rbaPolicy?.lastChange;
+    return validMeeting(c)&&c.action!=='hold'&&!!last&&last.date===c.effective_date&&close(last.before,c.before)&&close(last.after,c.after)&&close(last.change_bp,c.change_bp);
+  }
+  function verifiedMeeting(metric){
+    const record=metric?.rbaMeeting,m=record?.latest_meeting,c=record?.last_change_decision;
+    if(!metric?.real||!metric.rbaPolicy?.connected||!validSchedule(record)||!matchesLast(metric,c)||c.date>m.date||!close(m.after,c.after)||!close(metric.value,m.after)||m.effective_date!==c.effective_date||m.effective_date>metric.asOf||sydneyDay()>=record.next_scheduled_decision_date)return null;
+    if(m.action==='hold'){
+      if(c.date>=m.date||c.effective_date>m.date)return null;
+    }else if(m.date!==c.date||m.statement_url!==c.statement_url||m.action!==c.action||!close(m.before,c.before)||!close(m.change_bp,c.change_bp))return null;
+    return m;
+  }
+  window.validLatestRbaMeeting=()=>verifiedMeeting(BY_ID.RBA);
   window.rbaListStatus=function(metric){
     if(!metric?.rbaPolicy?.connected)return {c:'price-flat',text:'연동 대기'};
     const m=verifiedMeeting(metric);
@@ -124,7 +140,7 @@
       const resp=await fetch('data/rba_decision.json?ts='+Date.now(),{cache:'no-store'});
       if(!resp.ok)throw Error('RBA decision JSON HTTP '+resp.status);
       const info=await resp.json();
-      if(info.series!=='RBA_DECISION'||info.country!=='AU'||!info.latest_meeting)
+      if(info.series!=='RBA_DECISION'||info.country!=='AU'||!validSchedule(info)||!validMeeting(info.last_change_decision))
         throw Error('RBA official meeting record identifier invalid');
       d.rbaMeeting=info;
       // Old snapshots stay available as a historical reference, but the UI
@@ -148,30 +164,34 @@
     const cutoff=span>=36500?points[0]?.date:dayStr(dayMs(windowEnd)-span*86400000);
     const periodButtons=Object.keys(HORIZONS).map(label=>`<button class="period-btn ${detailPeriod===label?'active':''}" type="button" onclick="detailPeriod='${label}';openDetail('RBA')">${label}</button>`).join('');
     const meeting=connected?verifiedMeeting(metric):null;
-    const recorded=metric.rbaMeeting?.latest_meeting;
-    const meetingLabel=meeting?(meeting.action==='hike'?'금리 인상':meeting.action==='cut'?'금리 인하':'금리 동결'):'공식 회의 결과 재확인 중';
+    const record=metric.rbaMeeting;
+    const recorded=validMeeting(record?.latest_meeting)?record.latest_meeting:null;
+    const change=record?.last_change_decision;
+    const matchingChange=connected&&matchesLast(metric,change);
+    const next=validSchedule(record)&&sydneyDay()<record.next_scheduled_decision_date?record.next_scheduled_decision_date:null;
+    const signedBp=n=>(n>0?'+':'')+Number(n).toFixed(1)+'bp';
+    const meetingLabel=meeting?'금리 '+actionLabel(meeting):'공식 회의 결과 재확인 중';
     const meetingColor=meeting?(meeting.change_bp>0?'price-up':meeting.change_bp<0?'price-down':'price-flat'):'price-flat';
-    const meetingBp=meeting?`${meeting.change_bp>0?'+':''}${fmt(meeting.change_bp)}bp`:'—';
-    const meetingCard=`<div class="fed-event latest"><div class="fed-event-head"><span class="fed-event-label">① 최근 확인된 RBA 통화정책회의 결과</span><span class="fed-event-date">${meeting?meeting.date:'공식 발표 검증 대기'}</span></div>
-      <div class="fed-event-main"><strong>${meetingLabel}</strong><span class="fed-event-delta ${meetingColor}">${meetingBp}</span></div>
-      <p class="fed-event-desc">${meeting?`${fmt(meeting.before)}% → ${fmt(meeting.after)}% · ${meeting.action==='hold'?'동결':meeting.action==='hike'?'인상':'인하'} 결정. 공식 발표일 ${meeting.date}, 금리 적용일 ${meeting.effective_date}입니다.`:
-        `금리가 바뀌지 않았다는 사실만으로 RBA 회의 결과를 동결로 판단하지 않습니다.${recorded&&iso(recorded.date)?' 마지막 저장 발표: '+recorded.date+' (최신 여부 재확인 필요).':''}`}</p>
-      ${meeting?`<a class="fed-event-link" href="${meeting.statement_url}" target="_blank" rel="noopener noreferrer">RBA 공식 발표문 ↗</a>`:
-        `<a class="fed-event-link" href="https://www.rba.gov.au/monetary-policy/int-rate-decisions/" target="_blank" rel="noopener noreferrer">RBA 공식 회의 발표 확인 ↗</a>`}</div>`;
-    const changeCard=`<div class="fed-event"><div class="fed-event-head"><span class="fed-event-label">② 마지막으로 실제 금리가 바뀐 때</span><span class="fed-event-date">${last?'적용 '+last.date:'변경 이력 확인 중'}</span></div>
-      <div class="fed-event-main"><strong>${last?(last.change_bp>0?'금리 인상':'금리 인하'):'자료 확인 중'}</strong><span class="fed-event-delta ${last?(last.change_bp>0?'price-up':'price-down'):'price-flat'}">${last?`${last.change_bp>0?'+':''}${fmt(last.change_bp)}bp`:'—'}</span></div>
-      <p class="fed-event-desc">${last?`${fmt(last.before)}% → ${fmt(last.after)}% · RBA Cash Rate Target의 실제 변경 적용일입니다. 회의 결정일과 다를 수 있습니다.`:'공식 정책금리 변경 이력을 확인 중입니다.'}</p></div>`;
+    const meetingCard=`<div class="fed-event latest"><div class="fed-event-head"><span class="fed-event-label">① 최근 공식 RBA 통화정책회의 결과</span><span class="fed-event-date">${meeting?meeting.date:recorded?'최근 확인된 기록: '+recorded.date:'공식 발표 검증 대기'}</span></div>
+      <div class="fed-event-main"><strong>${meetingLabel}</strong><span class="fed-event-delta ${meetingColor}">${meeting?signedBp(meeting.change_bp):'—'}</span></div>
+      <p class="fed-event-desc">${meeting?`${fmt(meeting.before)}% → ${fmt(meeting.after)}% · ${meeting.action==='hold'?'공식 발표문으로 확인된 동결 결정입니다.':'공식 적용일 '+meeting.effective_date+' · 정책금리 이력과 교차검증 완료.'}`:'금리가 유지되었다는 사실만으로 동결 여부를 판단하지 않습니다. 최신 공식 발표문과 정책금리 이력을 재확인 중입니다.'}</p>
+      ${recorded?sourceLink(recorded.statement_url,recorded.date+' RBA 공식 발표문'):sourceLink(ARCHIVE,'RBA 공식 회의 발표 확인')}
+      <p class="fed-event-desc">다음 회의 예정일: ${next?record.next_scheduled_meeting_start+' ~ '+next:'확인 중'} · ${sourceLink(CALENDAR,'RBA 공식 일정')}</p></div>`;
+    const changeCard=`<div class="fed-event"><div class="fed-event-head"><span class="fed-event-label">② 마지막으로 실제 정책금리가 바뀐 때</span><span class="fed-event-date">${last?'적용 '+last.date:'변경 이력 확인 중'}</span></div>
+      <div class="fed-event-main"><strong>${last?fmt(Math.abs(last.change_bp)/100)+'%p '+(last.change_bp>0?'인상':'인하'):'자료 확인 중'}</strong><span class="fed-event-delta ${last?(last.change_bp>0?'price-up':'price-down'):'price-flat'}">${last?signedBp(last.change_bp):'—'}</span></div>
+      <p class="fed-event-desc">${last?`${fmt(last.before)}% → ${fmt(last.after)}% · ${matchingChange?'공식 결정일 '+change.date+' · 공식 적용일 '+change.effective_date+'입니다.':'공식 정책금리 변경 적용일이며, 결정문은 재확인 중입니다.'}`:'공식 정책금리 변경 이력을 확인 중입니다.'}</p>
+      ${matchingChange?sourceLink(change.statement_url,change.date+' RBA 공식 '+actionLabel(change)+' 결정문'):sourceLink(ARCHIVE,'RBA 과거 공식 정책 발표 모음')}</div>`;
     document.getElementById('detail-drawer').innerHTML=`
       <div class="drawer-top"><span class="drawer-label">금리·채권·신용시장 / 호주</span><button class="drawer-close" onclick="closeDetail()">×</button></div>
       <h1 class="drawer-title">호주 RBA 기준금리</h1>
       <p class="drawer-sub">🇦🇺 호주 · Cash Rate Target · ${connected?'RBA 공식 정책금리 적용일 이력':'공식 자료 연결 확인 중'}</p>
       <div class="detail-price" style="margin-bottom:18px"><strong>${connected?fmt(metric.value)+' <span style="font-size:15px;color:#8393aa">%</span>':'공식 연동 대기'}</strong></div>
       <div class="fed-policy-events">${meetingCard}${changeCard}</div>
-      <div class="fed-asof"><span>③ 공식 목표금리 최근 변경 적용일 (매일 관측일 아님)</span><b>${latest||'확인 중'}</b></div>
+      <div class="fed-asof"><span>③ 공식 정책금리 최신 기록일 (매일 관측일 아님)</span><b>${latest||'확인 중'}</b></div>
       <div class="detail-chart"><div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;padding:5px 12px 7px"><b>호주 기준금리 ${detailPeriod} 추이</b><span style="font-size:11px;color:#9cabbc">적용일 이력을 잇는 계단형 차트</span></div><div class="group" style="display:flex;flex-wrap:wrap;margin:6px 11px 10px">${periodButtons}</div>${connected?drawSteps(points,cutoff,windowEnd):'<div class="empty" style="padding:32px">RBA 공식 데이터 수집 후 표시됩니다. 시연 데이터는 사용하지 않습니다.</div>'}</div>
       <div class="drawer-section"><h3>어떤 금리인가요?</h3><p>호주중앙은행(RBA)이 결정하는 Cash Rate Target입니다. 실제 익일물 거래금리(AONIA)나 국채 수익률이 아닙니다. 결정에 따른 목표금리는 공식 적용일에 변경되며, 다음 변경 전까지 같은 목표가 유지됩니다.</p></div>
-      <div class="drawer-section"><h3>회의 결과·금리 변경·날짜를 구분해 보세요</h3><p>① 최근 회의 결과는 RBA 공식 발표문에서만 판단합니다. ② 마지막 실제 금리 변경은 정책금리 적용일 이력에서 계산합니다. ③ 마지막 적용일은 거래일별 시세 관측일이 아닙니다. 금리가 동결돼도 계단형 차트는 같은 값을 유지합니다.</p></div>
-      <div class="drawer-section"><h3>데이터 출처·날짜 기준</h3><p class="source-note">공식 출처: <a href="${source}" target="_blank" rel="noopener noreferrer">RBA Cash Rate Target</a>. JSON에는 RBA가 발표한 적용일 기록만 저장합니다. 선으로 이어진 날짜는 공식 발표에 따른 금리 유효기간을 표현한 것으로, 해당 날짜마다 별도 관측이 있었다는 의미는 아닙니다. 최신 적용일 ${latest||'미확인'}.</p></div>
+      <div class="drawer-section"><h3>회의 결과·금리 변경·날짜를 구분해 보세요</h3><p>① 최근 회의 결과는 RBA 공식 발표문에서만 판단합니다. ② 마지막 실제 금리 변경은 정책금리 적용일 이력에서 계산합니다. ③ 최신 공식 기록일은 동결 기록을 포함할 수 있으며, 마지막 실제 변경 적용일 및 거래일별 시세 관측일과 다릅니다. 금리가 동결돼도 계단형 차트는 같은 값을 유지합니다.</p></div>
+      <div class="drawer-section"><h3>데이터 출처·날짜 기준</h3><p class="source-note">공식 출처: <a href="${source}" target="_blank" rel="noopener noreferrer">RBA Cash Rate Target</a>. JSON에는 RBA가 발표한 적용일 기록만 저장합니다. 선으로 이어진 날짜는 공식 발표에 따른 금리 유효기간을 표현한 것으로, 해당 날짜마다 별도 관측이 있었다는 의미는 아닙니다. 최신 공식 기록일 ${latest||'미확인'}.</p></div>
       <div class="drawer-actions"><button class="primary-btn" ${connected?'':'disabled'} onclick="addDetailToCompare('RBA')">＋ 비교차트에 추가</button><button class="secondary-btn" onclick="closeDetail()">목록으로 돌아가기</button></div>`;
     document.getElementById('detail-cover').classList.add('open');document.body.style.overflow='hidden';
   };

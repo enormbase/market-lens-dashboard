@@ -189,7 +189,13 @@ jobs:
       - name: Fetch RBA Monetary Policy Board verified decision (official statement)
         id: rba_decision
         continue-on-error: true
-        run: python3 update_rba_decision.py
+        # ML_V4305_RBA_DECISION: do not verify a new decision against a failed policy refresh.
+        run: |
+          if [ "${{ steps.rba_policy.outcome }}" != "success" ]; then
+            echo 'RBA decision verification deferred: policy collector failed.'
+            exit 1
+          fi
+          python3 update_rba_decision.py --apply
       - name: Warn when RBA decision release cannot be refreshed
         if: ${{ steps.rba_decision.outcome == 'failure' }}
         run: echo '::warning title=RBA decision source unavailable::Retaining last independently verified statement; UI marks stale decisions as pending.'
@@ -393,7 +399,7 @@ jobs:
           if [ -f data/pboc_overnight.json ]; then cp data/pboc_overnight.json _site/data/; fi
           cp data/lpr_cn.json _site/data/ && test -s _site/data/lpr_cn.json && python3 -m json.tool _site/data/lpr_cn.json > /dev/null
           cp data/cgb10_chinabond.json _site/data/ && test -s _site/data/cgb10_chinabond.json && python3 -m json.tool _site/data/cgb10_chinabond.json > /dev/null
-          if [ -f data/rba_decision.json ]; then cp data/rba_decision.json _site/data/; fi
+          cp data/rba_decision.json _site/data/ && test -s _site/data/rba_decision.json && python3 -m json.tool _site/data/rba_decision.json > /dev/null
           mkdir -p _site/assets
           cp assets/yield_analysis.css assets/yield_analysis.js assets/kr_treasury_live.js assets/bok_policy_live.js assets/cd91_live.js assets/call_kr_live.js assets/effr_live.js _site/assets/ && test -s _site/assets/kr_treasury_live.js && test -s _site/assets/bok_policy_live.js && grep -q 'assets/kr_treasury_live.js' _site/index.html && grep -q 'assets/bok_policy_live.js' _site/index.html && test -s _site/assets/cd91_live.js && grep -q 'assets/cd91_live.js' _site/index.html && test -s _site/assets/call_kr_live.js && grep -q 'assets/call_kr_live.js' _site/index.html && test -s _site/assets/effr_live.js && grep -q 'assets/effr_live.js' _site/index.html
           cp assets/tona_live.js _site/assets/ && test -s _site/assets/tona_live.js && grep -q 'assets/tona_live.js' _site/index.html

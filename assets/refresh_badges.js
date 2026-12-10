@@ -22,6 +22,9 @@
   // ML_V4304_BOJ_DECISION: independent expiry timer.
   let bojExpiryTimer=null;
   let bojExpiryKey=null;
+  // ML_V4305_RBA_DECISION: independent expiry timer.
+  let rbaExpiryTimer=null;
+  let rbaExpiryKey=null;
 
   // Refresh the badge once when the 24-hour notice expires.
   function scheduleFomcExpiry(stamp, remainingMs){
@@ -73,6 +76,18 @@
     },Math.max(1,Math.ceil(remainingMs)+50));
   }
 
+  function scheduleRbaExpiry(stamp, remainingMs){
+    if(rbaExpiryKey===stamp || typeof setTimeout!=='function')return;
+    if(rbaExpiryTimer!==null && typeof clearTimeout==='function')
+      clearTimeout(rbaExpiryTimer);
+    rbaExpiryKey=stamp;
+    rbaExpiryTimer=setTimeout(()=>{
+      rbaExpiryTimer=null;
+      rbaExpiryKey=null;
+      if(typeof renderSectors==='function')renderSectors();
+    },Math.max(1,Math.ceil(remainingMs)+50));
+  }
+
   function sourceFile(d){
     if(FILES[d.id])return FILES[d.id];
     if(/장단기\s*금리차|수익률곡선/.test(d.name||'')){
@@ -92,7 +107,7 @@
     const ok=info.audit_ok===true && info.collector_outcome==='success';
     const elapsed=ageDays(snapshot.checked_at_kst);
     const recent=elapsed>=-0.1 && elapsed<=3;
-    const meetingPending=d.id==='RBA' && snapshot.files['rba_decision.json']?.audit_ok!==true;
+    const meetingPending=d.id==='RBA' && (snapshot.files['rba_decision.json']?.audit_ok!==true || snapshot.files['rba_decision.json']?.collector_outcome!=='success' || typeof validLatestRbaMeeting!=='function' || !validLatestRbaMeeting());
     const healthy=ok && recent && !meetingPending;
     const stale=ok && (!recent || meetingPending);
     const type=healthy?'good':stale?'warn':info.collector_outcome==='failure'||info.audit_ok===false?'bad':'unknown';
@@ -168,15 +183,32 @@
     if(newBojVerified)
       scheduleBojExpiry(bojStamp,24*60*60*1000-bojAgeMs);
 
+    const rbaStatus=snapshot.files['rba_decision.json'];
+    const rbaVerified=rbaStatus?.audit_ok===true &&
+      rbaStatus.collector_outcome==='success';
+    const latestRba=healthy && rbaVerified && d.id==='RBA' &&
+      typeof validLatestRbaMeeting==='function'
+      ? validLatestRbaMeeting() : null;
+    const rbaStamp=latestRba?.first_verified_at_utc;
+    const rbaStampedAt=typeof rbaStamp==='string' &&
+      /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(rbaStamp)
+      ? Date.parse(rbaStamp) : NaN;
+    const rbaAgeMs=Date.now()-rbaStampedAt;
+    const newRbaVerified=Number.isFinite(rbaStampedAt) &&
+      rbaAgeMs>=0 && rbaAgeMs<24*60*60*1000;
+    if(newRbaVerified)
+      scheduleRbaExpiry(rbaStamp,24*60*60*1000-rbaAgeMs);
+
     const label=newFomcVerified?'새 FOMC 결정·발표문 확인 완료':
       newBokVerified?'새 한국은행 금통위 결정·발표문 확인 완료':
       newEcbVerified?'새 ECB 결정·발표문 확인 완료':
       newBojVerified?'새 BOJ 결정·발표문 확인 완료':
+      newRbaVerified?'새 RBA 결정·발표문 확인 완료':
       healthy?'최종 갱신 확인 '+shortDate:
       stale?(meetingPending?'최종 점검 '+shortDate+' · 회의 재확인 중':'최종 점검 '+shortDate+' · 재확인 필요'):
       info.collector_outcome==='failure'?'자료 수집 실패':
       info.audit_ok===false?'자료 검증 필요':'확인 대기';
-    const title=ok?'자동수집 단계 정상 종료 및 저장된 JSON 품질 검사 통과. 실제 신규 관측치 발표나 원천 서버 직접 수신 여부를 보증하지 않습니다.':'자동수집 단계 실패·지연 또는 저장 JSON 검사 미완료. 이전 값이 유지될 수 있습니다.';
+    const title=ok&&!meetingPending?'자동수집 단계 정상 종료 및 저장된 JSON 품질 검사 통과. 실제 신규 관측치 발표나 원천 서버 직접 수신 여부를 보증하지 않습니다.':'자동수집 단계 실패·지연 또는 저장 JSON 검사 미완료. 이전 값이 유지될 수 있습니다.';
     return `<span class="ml-checked ml-checked-${type}" title="${title}"><i aria-hidden="true"></i>${label}</span>`;
   };
   fetch('data/refresh_status.json?mlrefresh='+Date.now(),{cache:'no-store'})
