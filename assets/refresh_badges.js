@@ -110,7 +110,24 @@
     const ok=info.audit_ok===true && info.collector_outcome==='success';
     const elapsed=ageDays(snapshot.checked_at_kst);
     const recent=elapsed>=-0.1 && elapsed<=3;
-    const meetingPending=d.id==='RBA' && (snapshot.files['rba_decision.json']?.audit_ok!==true || snapshot.files['rba_decision.json']?.collector_outcome!=='success' || typeof validLatestRbaMeeting!=='function' || !validLatestRbaMeeting());
+    // ML_V43072: all meeting-based policy rates require independent
+    // decision collection, stored audit and browser cross-check.
+    // PBOC quarterly communications are not policy-rate decisions.
+    const meetingFile={BOK:'bok_decision.json',FED:'fomc_decision.json',
+      BOJ:'boj_decision.json',ECB:'ecb_decision.json',RBA:'rba_decision.json'}[d.id];
+    const meetingStatus=meetingFile&&snapshot.files[meetingFile];
+    const meetingVerified=meetingStatus?.audit_ok===true && meetingStatus.collector_outcome==='success';
+    let meeting=null;
+    if(meetingFile&&ok&&recent&&meetingVerified&&!pending){
+      try{
+        if(d.id==='BOK'&&typeof validLatestBokMeeting==='function')meeting=validLatestBokMeeting();
+        if(d.id==='FED'&&typeof validLatestFomc==='function')meeting=validLatestFomc();
+        if(d.id==='BOJ'&&typeof validLatestBojMeeting==='function')meeting=validLatestBojMeeting();
+        if(d.id==='ECB'&&typeof validLatestEcbMeeting==='function')meeting=validLatestEcbMeeting();
+        if(d.id==='RBA'&&typeof validLatestRbaMeeting==='function')meeting=validLatestRbaMeeting();
+      }catch(_){meeting=null;}
+    }
+    const meetingPending=!!meetingFile&&!meeting;
     const healthy=ok && recent && !meetingPending;
     const stale=ok && (!recent || meetingPending);
     const type=healthy?'good':stale?'warn':info.collector_outcome==='failure'||info.audit_ok===false?'bad':'unknown';
@@ -120,18 +137,11 @@
       Number(date.slice(5,7))+'월 '+Number(date.slice(8,10))+'일':'';
     // Only a newly verified FOMC meeting may temporarily replace the
     // standard refresh badge. Keep the original audit/freshness safeguards.
-    const fomcStatus=snapshot.files['fomc_decision.json'];
-    const fomcVerified=fomcStatus?.audit_ok===true &&
-      fomcStatus.collector_outcome==='success';
     if(pending){
-      const confirmed=healthy&&fomcVerified;
+      const confirmed=ok&&recent&&meetingVerified;
       return `<span class="ml-checked ml-checked-warn" title="공식 결정과 FRED 관측값은 별도입니다."><i aria-hidden="true"></i>${confirmed?'신규 금리 데이터 반영 대기 중':'저장된 공식 결정 · 재확인 중'}</span>`;
     }
-    if(d.id==='FED'&&(!fomcVerified||typeof validLatestFomc!=='function'||!validLatestFomc())&&ok)
-      return '<span class="ml-checked ml-checked-warn"><i aria-hidden="true"></i>회의 재확인 중</span>';
-    const latestFomc=healthy && fomcVerified && d.id==='FED' &&
-      typeof validLatestFomc==='function'
-      ? validLatestFomc() : null;
+    const latestFomc=healthy&&d.id==='FED'?meeting:null;
     const stamp=latestFomc?.first_verified_at_utc;
     const stampedAt=typeof stamp==='string' &&
       /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(stamp)
@@ -144,12 +154,7 @@
 
     // A BOK decision is special ONLY when both the rate source and
     // the separate policy-decision collector passed the official audit.
-    const bokStatus=snapshot.files['bok_decision.json'];
-    const bokVerified=bokStatus?.audit_ok===true &&
-      bokStatus.collector_outcome==='success';
-    const latestBok=healthy && bokVerified && d.id==='BOK' &&
-      typeof validLatestBokMeeting==='function'
-      ? validLatestBokMeeting() : null;
+    const latestBok=healthy&&d.id==='BOK'?meeting:null;
     const bokStamp=latestBok?.first_verified_at_utc;
     const bokStampedAt=typeof bokStamp==='string' &&
       /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(bokStamp)
@@ -160,12 +165,7 @@
     if(newBokVerified)
       scheduleBokExpiry(bokStamp,24*60*60*1000-bokAgeMs);
 
-    const ecbStatus=snapshot.files['ecb_decision.json'];
-    const ecbVerified=ecbStatus?.audit_ok===true &&
-      ecbStatus.collector_outcome==='success';
-    const latestEcb=healthy && ecbVerified && d.id==='ECB' &&
-      typeof validLatestEcbMeeting==='function'
-      ? validLatestEcbMeeting() : null;
+    const latestEcb=healthy&&d.id==='ECB'?meeting:null;
     const ecbStamp=latestEcb?.first_verified_at_utc;
     const ecbStampedAt=typeof ecbStamp==='string' &&
       /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(ecbStamp)
@@ -176,12 +176,7 @@
     if(newEcbVerified)
       scheduleEcbExpiry(ecbStamp,24*60*60*1000-ecbAgeMs);
 
-    const bojStatus=snapshot.files['boj_decision.json'];
-    const bojVerified=bojStatus?.audit_ok===true &&
-      bojStatus.collector_outcome==='success';
-    const latestBoj=healthy && bojVerified && d.id==='BOJ' &&
-      typeof validLatestBojMeeting==='function'
-      ? validLatestBojMeeting() : null;
+    const latestBoj=healthy&&d.id==='BOJ'?meeting:null;
     const bojStamp=latestBoj?.first_verified_at_utc;
     const bojStampedAt=typeof bojStamp==='string' &&
       /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(bojStamp)
@@ -192,12 +187,7 @@
     if(newBojVerified)
       scheduleBojExpiry(bojStamp,24*60*60*1000-bojAgeMs);
 
-    const rbaStatus=snapshot.files['rba_decision.json'];
-    const rbaVerified=rbaStatus?.audit_ok===true &&
-      rbaStatus.collector_outcome==='success';
-    const latestRba=healthy && rbaVerified && d.id==='RBA' &&
-      typeof validLatestRbaMeeting==='function'
-      ? validLatestRbaMeeting() : null;
+    const latestRba=healthy&&d.id==='RBA'?meeting:null;
     const rbaStamp=latestRba?.first_verified_at_utc;
     const rbaStampedAt=typeof rbaStamp==='string' &&
       /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(rbaStamp)
@@ -214,10 +204,10 @@
       newBojVerified?'새 BOJ 결정·발표문 확인 완료':
       newRbaVerified?'새 RBA 결정·발표문 확인 완료':
       healthy?'최종 갱신 확인 '+shortDate:
-      stale?(meetingPending?'최종 점검 '+shortDate+' · 회의 재확인 중':'최종 점검 '+shortDate+' · 재확인 필요'):
+      stale?(recent&&meetingPending?'정책 결정문 갱신 확인 필요':'최종 점검 '+shortDate+' · 재확인 필요'):
       info.collector_outcome==='failure'?'자료 수집 실패':
       info.audit_ok===false?'자료 검증 필요':'확인 대기';
-    const title=ok&&!meetingPending?'자동수집 단계 정상 종료 및 저장된 JSON 품질 검사 통과. 실제 신규 관측치 발표나 원천 서버 직접 수신 여부를 보증하지 않습니다.':'자동수집 단계 실패·지연 또는 저장 JSON 검사 미완료. 이전 값이 유지될 수 있습니다.';
+    const title=healthy?'자동수집 단계 정상 종료 및 저장된 JSON 품질 검사 통과. 실제 신규 관측치 발표나 원천 서버 직접 수신 여부를 보증하지 않습니다.':'자동수집 단계 실패·지연 또는 저장 JSON 검사 미완료. 이전 값이 유지될 수 있습니다.';
     return `<span class="ml-checked ml-checked-${type}" title="${title}"><i aria-hidden="true"></i>${label}</span>`;
   };
   fetch('data/refresh_status.json?mlrefresh='+Date.now(),{cache:'no-store'})
