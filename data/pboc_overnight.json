@@ -5,7 +5,7 @@
   "source": "People's Bank of China: open market operations announcements",
   "unit": "percent_per_annum",
   "start_date": "2026-11-02",
-  "as_of": "2026-12-10",
+  "as_of": "2026-12-11",
   "points": [
     {
       "date": "2026-11-02",
@@ -122,7 +122,11 @@
     {
       "date": "2026-12-10",
       "value": 1.25
+    },
+    {
+      "date": "2026-12-11",
+      "value": 1.25
     }
   ],
-  "latest_source_url": "https://www.pbc.gov.cn/zhengcehuobisi/125207/125213/125431/125475/2026121008502832851/index.html"
+  "latest_source_url": "https://www.pbc.gov.cn/zhengcehuobisi/125207/125213/125431/125475/2026121108493130809/index.html"
 }
