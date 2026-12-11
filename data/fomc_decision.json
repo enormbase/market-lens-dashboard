@@ -1,39 +1,26 @@
 {
   "series": "FOMC",
   "source": "Board of Governors of the Federal Reserve System - FOMC statements",
-  "checked_on": "2026-12-01",
-  "next_scheduled_decision_date": "2026-12-09",
+  "checked_on": "2026-12-11",
+  "next_scheduled_decision_date": "2027-01-27",
   "latest_meeting": {
-    "date": "2026-10-28",
-    "action": "hold",
-    "change_bp": 0,
-    "lower": 3.75,
-    "upper": 4.0,
-    "statement_url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20261028a.htm"
-  },
-  "last_change_meeting": {
-    "date": "2026-09-16",
-    "effective_date": "2026-09-17",
-    "action": "hike",
-    "change_bp": 25,
-    "before_lower": 3.5,
-    "before_upper": 3.75,
-    "after_lower": 3.75,
-    "after_upper": 4.0,
-    "statement_url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20260916a.htm"
-  },
-  "pending_meeting": {
     "date": "2026-12-09",
     "action": "hike",
+    "change_bp": 25.0,
     "lower": 4.0,
     "upper": 4.25,
     "statement_url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20261209a.htm",
-    "change_bp": 25.0,
+    "first_verified_at_utc": "2026-12-11T15:47:32Z"
+  },
+  "last_change_meeting": {
+    "date": "2026-12-09",
     "effective_date": "2026-12-10",
-    "implementation_url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20261209a1.htm",
+    "action": "hike",
+    "change_bp": 25.0,
     "before_lower": 3.75,
     "before_upper": 4.0,
-    "next_scheduled_decision_date": "2027-01-27",
-    "fred_as_of": "2026-12-09"
+    "after_lower": 4.0,
+    "after_upper": 4.25,
+    "statement_url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20261209a.htm"
   }
 }
