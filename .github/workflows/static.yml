@@ -106,6 +106,18 @@ jobs:
       - name: Warn when BOK decision verification fails
         if: ${{ steps.bok_decision.outcome == 'failure' }}
         run: echo '::warning title=BOK decision refresh failed::Keeping last verified announcement; inspect official RSS/ECOS collector logs.'
+      # ML_V43073: independently verify official BOK annual policy-setting schedule.
+      - name: Fetch official BOK policy-setting meeting calendar
+        id: bok_calendar
+        continue-on-error: true
+        run: |
+          set -e
+          python3 -m venv "$RUNNER_TEMP/ml_bok_calendar_venv"
+          "$RUNNER_TEMP/ml_bok_calendar_venv/bin/python" -m pip install pypdf==6.21.4
+          "$RUNNER_TEMP/ml_bok_calendar_venv/bin/python" update_bok_calendar.py --apply
+      - name: Warn when BOK meeting calendar refresh fails
+        if: ${{ steps.bok_calendar.outcome == 'failure' }}
+        run: echo '::warning title=BOK meeting calendar refresh failed::Keeping last verified calendar; inspect official RSS, HTML and PDF logs.'
       - name: Fetch official Korea CD 91-day rate (ECOS 817Y002)
         id: cd91_rate
         continue-on-error: true
@@ -363,6 +375,7 @@ jobs:
           git add data/us3m.json data/us2y.json data/us5y.json data/us10y.json data/us30y.json data/fed_target.json data/fomc_decision.json
           if [ -f data/bok_rate.json ]; then git add data/bok_rate.json; fi
           if [ -f data/bok_decision.json ]; then git add data/bok_decision.json; fi
+          git add -- data/bok_calendar.json
           if [ -f data/cd91.json ]; then git add data/cd91.json; fi
           if [ -f data/call_kr.json ]; then git add data/call_kr.json; fi
           if [ -f data/sofr.json ]; then git add data/sofr.json; fi
@@ -401,6 +414,7 @@ jobs:
            if [ -f data/effr.json ]; then cp data/effr.json _site/data/; fi
            if [ -f data/tona.json ]; then cp data/tona.json _site/data/; fi
            cp data/bok_decision.json _site/data/
+           cp data/bok_calendar.json _site/data/ && test -s _site/data/bok_calendar.json && python3 -m json.tool _site/data/bok_calendar.json > /dev/null
            if [ -f data/bok_rate.json ]; then cp data/bok_rate.json _site/data/; fi
            if [ -f data/cd91.json ]; then cp data/cd91.json _site/data/; fi
            if [ -f data/call_kr.json ]; then cp data/call_kr.json _site/data/; fi
@@ -457,6 +471,7 @@ jobs:
           ML_SOURCE_KR: ${{ steps.kr_curve.outcome }}
           ML_SOURCE_BOK: ${{ steps.bok_rate.outcome }}
           ML_SOURCE_BOK_DECISION: ${{ steps.bok_decision.outcome }}
+          ML_SOURCE_BOK_CALENDAR: ${{ steps.bok_calendar.outcome }}
           ML_SOURCE_CD: ${{ steps.cd91_rate.outcome }}
           ML_SOURCE_CALL: ${{ steps.call_kr_rate.outcome }}
           ML_SOURCE_FED: ${{ steps.fed_target.outcome }}

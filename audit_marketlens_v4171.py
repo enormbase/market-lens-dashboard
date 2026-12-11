@@ -853,6 +853,27 @@ def check_pboc_documents(data,out):
     out['notes'].append('Quarterly policy communications, not policy-rate decisions. Stored metadata audit; PDF content not checked.')
 
 
+def check_bok_calendar(data, out):
+    # Same standard-library schema checks as the collector, without network/PDF access.
+    previous_flag = sys.dont_write_bytecode
+    try:
+        sys.dont_write_bytecode = True
+        from update_bok_calendar import validate_saved, next_date, iso_day
+        validate_saved(data, out['today'])
+        upcoming, _ = next_date(data['calendars'], out['today'])
+        checked = iso_day(data['checked_on'])
+        out['notes'].append(f"BOK official policy-setting calendar: {len(data['calendars'])} years; checked {checked}; next {upcoming or 'unverified'}")
+        out['notes'].append('Scheduled dates, not actual decisions. Stored metadata audit; source freshness separate.')
+        if (out['today']-checked).days>3:
+            out['warnings'].append('BOK calendar verification older than 3 days')
+        if not upcoming:
+            out['warnings'].append('No upcoming verified BOK schedule; recheck official sources')
+    except Exception as exc:
+        out['errors'].append('BOK calendar: '+str(exc))
+    finally:
+        sys.dont_write_bytecode = previous_flag
+
+
 def check_file(path, today, max_age):
     out = record(path.name, today)
     try:
@@ -867,6 +888,8 @@ def check_file(path, today, max_age):
         check_pboc_documents(data, out)
     elif name == "fed_target.json":
         check_fed_target(data, out)
+    elif name == "bok_calendar.json":
+        check_bok_calendar(data, out)
     elif name == "bok_decision.json":
         check_bok_decision(data, out)
     elif name == "fomc_decision.json":

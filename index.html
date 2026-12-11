@@ -356,6 +356,11 @@ function mlPendingFomcRow(p){
   return `<span class="ml-fed-pending-line"><span>신규 FOMC 결정</span><b class="${p.action==='hike'?'price-up':'price-down'}">${shortNumRange(p.lower,p.upper)} (${mlFedBp(p.change_bp)})</b></span>`;
 }
 
+// ML_V43073: normal FOMC state also exposes the official next decision date.
+function mlFedNextSchedule(info,latest,today){
+  const next=info?.next_scheduled_decision_date;
+  return latest&&info?.series==='FOMC'&&!info.pending_meeting&&mlFedDay(latest.date)&&mlFedDay(next)&&next>latest.date&&next>=today?next:null;
+}
 function officialStatementLink(raw){
   return /^https:\/\/www\.federalreserve\.gov\/newsevents\/pressreleases\/monetary\d{8}a\.htm$/.test(raw||'')?raw:null;
 }
@@ -764,6 +769,7 @@ if(id==='BOK'){if(typeof openBokPolicyDetail==='function')return openBokPolicyDe
     const bpText=Number.isFinite(changeBp)?(changeBp>0?'+':'')+number(changeBp,0)+'bp':'—';
     const changeClass=!Number.isFinite(changeBp)||changeBp===0?'price-flat':changeBp>0?'price-up':'price-down';
     const meetingUrl=latest?officialStatementLink(latest.statement_url):null;
+    const nextFed=mlFedNextSchedule(fomcDecision,latest,mlFedToday());
     const meetingLabel=latest?('금리 '+(latest.action==='hold'?'동결':latest.action==='hike'?'인상':'인하')):'최근 회의 결과 확인 중';
     const meetingDelta=latest?(latest.change_bp>0?'+':'')+number(latest.change_bp,0)+'bp':'—';
     const meetingClass=latest?.action==='hike'?'price-up':latest?.action==='cut'?'price-down':'price-flat';
@@ -772,7 +778,8 @@ if(id==='BOK'){if(typeof openBokPolicyDetail==='function')return openBokPolicyDe
       <div class="fed-event-main"><strong>${meetingLabel}</strong><span class="fed-event-delta ${meetingClass}">${meetingDelta}</span></div>
       <p class="fed-event-desc">${latest?`연준이 기준금리 목표범위를 ${matchingMeetingRange}로 ${latest.action==='hold'?'유지하기로 결정했습니다.':'조정했습니다.'}`:'Fed 공식 회의 발표 자료를 불러오지 못했거나 갱신 확인이 필요합니다. 이전 회의 결과를 최신 결정으로 표시하지 않습니다.'}</p>
       ${pending?`<p class="fed-event-desc">기존 관측 금리 ${shortNumRange(pending.before_lower,pending.before_upper)} → 신규 결정 금리 ${shortNumRange(pending.lower,pending.upper)}</p><p class="fed-event-desc">공식 적용일 ${safe(pending.effective_date)} (미국 현지) · 다음 결정 예정일 ${safe(pending.next_scheduled_decision_date)}</p><p class="fed-pending-notice">공식 발표 확인 완료 · FRED 신규 금리 반영 대기</p><a class="fed-event-link" target="_blank" rel="noopener noreferrer" href="${pending.implementation_url}">공식 금리 적용 안내문 ↗</a> `:''}
-      ${meetingUrl?`<a class="fed-event-link" target="_blank" rel="noopener noreferrer" href="${meetingUrl}">FOMC 공식 발표문 ↗</a>`:''}</div>`;
+      ${meetingUrl?`<a class="fed-event-link" target="_blank" rel="noopener noreferrer" href="${meetingUrl}">FOMC 공식 발표문 ↗</a>`:''}
+      ${!pending?`<p class="fed-event-desc">${nextFed?'다음 결정 예정일: <b>'+safe(nextFed)+'</b> (미국 현지)':'다음 회의 일정 확인 중'}</p>`:''}<a class="fed-event-link" target="_blank" rel="noopener noreferrer" href="https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm">FOMC 공식 일정 ↗</a></div>`;
     const changeDate=lastChange?safe(lastChange.date):'—';
     const decisionDate=matchedChange?safe(fomcLast.date):null;
     const changeUrl=matchedChange?officialStatementLink(fomcLast.statement_url):null;

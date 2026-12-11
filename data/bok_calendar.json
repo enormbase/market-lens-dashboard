@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "series": "BOK_CALENDAR",
+  "country": "KR",
+  "checked_on": "2026-12-11",
+  "calendars": [
+    {
+      "year": 2026,
+      "source": "official HTML policy-setting schedule",
+      "release_url": "https://www.bok.or.kr/eng/main/contents.do?menuNo=400020",
+      "dates": [
+        "2026-01-15",
+        "2026-02-26",
+        "2026-04-10",
+        "2026-05-28",
+        "2026-07-16",
+        "2026-08-27",
+        "2026-10-22",
+        "2026-11-26"
+      ]
+    },
+    {
+      "year": 2027,
+      "title": "Monetary Policy Board's policy-setting meeting dates for 2027",
+      "release_url": "https://www.bok.or.kr/eng/bbs/E0000634/view.do?nttId=11066076&menuNo=400069",
+      "published_on": "2026-10-29",
+      "pdf_url": "https://www.bok.or.kr/fileSrc/eng/62fdd6164da24b79b80ac0579a767f4a/2/4940ab9c94de45a8948fe38c67923ae9.pdf",
+      "dates": [
+        "2027-01-14",
+        "2027-02-25",
+        "2027-04-09",
+        "2027-05-27",
+        "2027-07-15",
+        "2027-08-26",
+        "2027-10-15",
+        "2027-11-25"
+      ],
+      "source": "official annual release PDF"
+    }
+  ],
+  "next_scheduled_decision_date": "2027-01-14",
+  "next_schedule_url": "https://www.bok.or.kr/eng/bbs/E0000634/view.do?nttId=11066076&menuNo=400069",
+  "source_warnings": [
+    "2026: all eight scheduled meetings have passed; using verified official HTML; archived PDF not fetched"
+  ]
+}

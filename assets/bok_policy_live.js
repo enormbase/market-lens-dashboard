@@ -4,6 +4,55 @@
 (function(){ 'use strict';
  const POLICY_URL='https://www.bok.or.kr/portal/singl/baseRate/list.do?dataSeCd=01&menuNo=200656';
  let bokConfirmedMeeting=null;
+ // ML_V43073: independent official schedule; never infer a policy decision from a calendar.
+ let bokCalendar=null,bokCalendarStatus=null;
+ const calendarSource='https://www.bok.or.kr/eng/main/contents.do?menuNo=400020';
+ function bokCalDay(x){
+   if(typeof x!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(x))return false;
+   const t=Date.parse(x+'T00:00:00Z');return Number.isFinite(t)&&new Date(t).toISOString().slice(0,10)===x;
+ }
+ function bokCalToday(){return new Date(Date.now()+9*3600000).toISOString().slice(0,10);}
+ function bokCalUrl(r){
+   if(r?.source==='official HTML policy-setting schedule')return r.release_url===calendarSource?calendarSource:null;
+   if(r?.source!=='official annual release PDF')return null;
+   return /^https:\/\/www\.bok\.or\.kr\/eng\/bbs\/E0000634\/view\.do\?nttId=\d{4,15}&menuNo=400069$/.test(r.release_url||'')||/^https:\/\/www\.bok\.or\.kr\/eng\/bbs\/E0000627\/view\.do\?nttId=\d{4,15}&menuNo=400022$/.test(r.release_url||'')?r.release_url:null;
+ }
+ function bokCalUpcoming(info,today){
+   if(info?.schema_version!==1||info.series!=='BOK_CALENDAR'||info.country!=='KR'||!bokCalDay(info.checked_on)||info.checked_on>today||!Array.isArray(info.calendars)||!info.calendars.length)return null;
+   let previous=0, all=[];
+   for(const r of info.calendars){
+     const url=bokCalUrl(r);
+     if(!url||!Number.isInteger(r.year)||r.year<=previous||r.year>Number(info.checked_on.slice(0,4))+1||!Array.isArray(r.dates)||r.dates.length!==8)return null;
+     previous=r.year;
+     let last='';const months=new Set();
+     for(const day of r.dates){
+       if(!bokCalDay(day)||Number(day.slice(0,4))!==r.year||day<=last||[0,6].includes(new Date(day+'T00:00:00Z').getUTCDay()))return null;
+       last=day;months.add(day.slice(5,7));all.push({date:day,url});
+     }
+     if(months.size!==8)return null;
+   }
+   if(!info.calendars.some(r=>r.year===Number(info.checked_on.slice(0,4))))return null;
+   const atCheck=all.find(r=>r.date>=info.checked_on);
+   if((atCheck?.date??null)!==info.next_scheduled_decision_date||(atCheck?.url??null)!==info.next_schedule_url)return null;
+   return {next:all.find(r=>r.date>=today)||null,checked:info.checked_on};
+ }
+ function bokCalendarMarkup(info,status,today){
+   const value=bokCalUpcoming(info,today), next=value?.next;
+   const stamp=Date.parse(status?.checked_at_kst||'');
+   const age=(Date.now()-stamp)/86400000;
+   const st=status?.files?.['bok_calendar.json'];
+   const verified=!!(value&&status?.schema===1&&status.date_kst===value.checked&&Number.isFinite(age)&&age>=0&&age<=3&&st?.audit_ok===true&&st.collector_outcome==='success');
+   const note=verified?'공식 일정 확인 '+value.checked:'저장된 공식 일정 · 갱신 확인 필요';
+   if(!next)return `<p class="fed-event-desc">다음 회의 일정 확인 중</p><a class="fed-event-link" target="_blank" rel="noopener noreferrer" href="${calendarSource}">한국은행 공식 일정 ↗</a>`;
+   return `<p class="fed-event-desc">다음 회의 예정일: <b>${safe(next.date)}</b> (한국시간) · ${safe(note)}</p><a class="fed-event-link" target="_blank" rel="noopener noreferrer" href="${safe(next.url)}">한국은행 공식 일정 ↗</a>`;
+ }
+ async function loadCalendar(){
+   const read=async path=>{const r=await fetch(path+'?ts='+Date.now(),{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);return r.json();};
+   const results=await Promise.allSettled([read('data/bok_calendar.json'),read('data/refresh_status.json')]);
+   if(results[0].status==='fulfilled')bokCalendar=results[0].value;
+   if(results[1].status==='fulfilled')bokCalendarStatus=results[1].value;
+   if(document.getElementById('detail-cover')?.classList.contains('open')&&detailId==='BOK')openDetail('BOK');
+ }
  const formatDate=s=>/^\d{4}-\d{2}-\d{2}$/.test(s||'')?s:'—';
  function validOfficialMeeting(m,rate){
    if(!m||!['hike','cut','hold'].includes(m.action)||
@@ -92,7 +141,7 @@
    const meetingCard=`<div class="fed-event latest"><div class="fed-event-head"><span class="fed-event-label">① 최근 검증된 공식 금통위 회의 결과</span><span class="fed-event-date">${meeting?safe(meeting.date):'발표문 확인 대기'}</span></div>
      <div class="fed-event-main"><strong>${meetingLabel}</strong><span class="fed-event-delta ${meetingColor}">${meeting?bp(meeting.change_bp):'—'}</span></div>
      <p class="fed-event-desc">${meeting?`한국은행 기준금리를 ${number(meeting.before,2)}%에서 ${number(meeting.after,2)}%로 ${meeting.action==='hold'?'유지':'조정'}한 공식 발표입니다. 확인된 발표 시점을 기준으로 하며 이후 회의는 별도 확인이 필요합니다.`:'최근 금통위의 동결·인상·인하 여부는 공식 통화정책방향 발표문에서만 확인합니다. 금리 수치가 같다는 이유만으로 최근 회의를 동결로 판정하지 않습니다.'}</p>
-     ${meeting?`<a class="fed-event-link" target="_blank" rel="noopener noreferrer" href="${safe(meeting.statement_url)}">한국은행 공식 발표문 ↗</a>`:`<a class="fed-event-link" target="_blank" rel="noopener noreferrer" href="${POLICY_URL}">한국은행 공식 기준금리 이력 ↗</a>`}</div>`;
+     ${meeting?`<a class="fed-event-link" target="_blank" rel="noopener noreferrer" href="${safe(meeting.statement_url)}">한국은행 공식 발표문 ↗</a>`:`<a class="fed-event-link" target="_blank" rel="noopener noreferrer" href="${POLICY_URL}">한국은행 공식 기준금리 이력 ↗</a>`}${bokCalendarMarkup(bokCalendar,bokCalendarStatus,bokCalToday())}</div>`;
    const lastCard=`<div class="fed-event"><div class="fed-event-head"><span class="fed-event-label">② 마지막으로 실제 금리가 바뀐 때</span><span class="fed-event-date">${last?'관측 '+safe(last.date):'변경 이력 확인 중'}</span></div>
      <div class="fed-event-main"><strong>${lastLabel}</strong><span class="fed-event-delta ${lastColor}">${last?bp(last.change_bp):'—'}</span></div>
      <p class="fed-event-desc">${last?`${number(last.before,2)}% → ${number(last.after,2)}% · ECOS 시계열에서 금리가 달라진 첫 관측일입니다. 이 날짜는 금통위 결정일과 다를 수 있습니다.`:'시계열에서 최근 변경 이력을 계산할 수 없거나 공식 데이터 연결을 확인 중입니다.'}</p>
@@ -162,4 +211,5 @@
    }
  }
  load();
+ loadCalendar();
 })();
