@@ -265,7 +265,7 @@ function lastDiff(d){const s=seriesFor(d),p=s[s.length-2].value;return {delta:d.
 // V4.1: concise change labels for home and indicator lists.
 // Different indicator families have different meaningful units.
 // The detailed view keeps the underlying absolute + relative change values.
-const LIST_CHANGE_OVERRIDES={EFFR:'pct',TONA:'pct',ESTR:'pct',CD91:'pct',CALL_KR:'pct',UST3M:'pct',UST2:'pct',UST5:'pct',UST10:'pct',UST30:'pct',KTB2:'pct',KTB3:'pct',KTB5:'pct',KTB10:'pct',KTB30:'pct',JGB2:'pct',JGB5:'pct',JGB10:'pct',JGB30:'pct',CGB10:'pct',DXY:'pct'};
+const LIST_CHANGE_OVERRIDES={SOFR:'pct',EFFR:'pct',TONA:'pct',ESTR:'pct',CD91:'pct',CALL_KR:'pct',UST3M:'pct',UST2:'pct',UST5:'pct',UST10:'pct',UST30:'pct',KTB2:'pct',KTB3:'pct',KTB5:'pct',KTB10:'pct',KTB30:'pct',JGB2:'pct',JGB5:'pct',JGB10:'pct',JGB30:'pct',CGB10:'pct',DXY:'pct'};
 function listChangeMode(d){
   if(LIST_CHANGE_OVERRIDES[d.id])return LIST_CHANGE_OVERRIDES[d.id];
   if(d.cat==='금리·채권·신용시장'&&d.unit==='%')return 'bp';
@@ -302,7 +302,7 @@ if(d.id==='BOK'){
     if(!r||!r.connected||!r.lastChange)return {c:'price-flat',text:'확인 중'};
     return {c:'price-flat',text:'회의 확인 중',note:'FOMC 회의 결과 자료를 별도로 확인하는 중입니다.'};
   }
-  if((d.id==='TONA'||d.id==='ESTR') && Array.isArray(d.series) && d.series.length>1 && d.series.at(-2).value<=0) return {c:'price-flat',text:'—',note:'비교 기준금리 0% 이하: 상대변동률 표시 불가. 상세에서 bp 확인'};
+  if((d.id==='SOFR'||d.id==='TONA'||d.id==='ESTR') && Array.isArray(d.series) && d.series.length>1 && d.series.at(-2).value<=0) return {c:'price-flat',text:'—',note:'비교 기준금리 0% 이하: 상대변동률 표시 불가. 상세에서 bp 확인'};
   const dif=diffText(d),{delta,pct}=lastDiff(d),mode=listChangeMode(d);
   const sign=n=>n>0?'+':'';
   let text;
@@ -717,7 +717,7 @@ function installFedHover(points){
 /* Market Lens V4.11 — sovereign bond unified rate display */
 // Only ACTUAL official overnight market rates and sovereign yields participate; no demo series.
 // Future country connectors can mark d.govBond=true without changing this UI.
-const ML_GOV_BOND_IDS=new Set(['TONA','EFFR','ESTR','CD91','CALL_KR','UST3M','UST2','UST5','UST10','UST30','KTB2','KTB3','KTB5','KTB10','KTB30']);
+const ML_GOV_BOND_IDS=new Set(['SOFR','TONA','EFFR','ESTR','CD91','CALL_KR','UST3M','UST2','UST5','UST10','UST30','KTB2','KTB3','KTB5','KTB10','KTB30']);
 function mlGovBondDetail(d,dif){
   const existing=`<div class="detail-price"><strong>${number(d.value,d.digits)} <span style="font-size:15px;color:#8393aa">${d.unit}</span></strong><span class="${dif.c}">${dif.abs} · ${dif.text}</span></div>`;
   if(!d.real||d.unit!=='%'||!(ML_GOV_BOND_IDS.has(d.id)||d.govBond===true))return existing;
@@ -747,7 +747,7 @@ function mlGovBondDetail(d,dif){
   }
   return `<div class="ml-gov-rate"><div class="ml-gov-head"><span class="ml-gov-current-label">현재 금리</span><strong>${number(current.value,d.digits)}<small>%</small></strong></div>
     <div class="ml-gov-grid">${changeBox('전일 대비 · 직전 관측일',previous)}${changeBox('전월 말 대비',previousMonth)}</div>
-    <p class="ml-gov-foot">${d.id==='TONA'?'일본 TONA 금리의 상대변동률(%)과 변동폭(bp)을 함께 표시합니다. 기준 금리가 0% 이하라면 상대변동률 대신 bp만 확인해 주세요. 전월 말은 지난달 마지막 관측일입니다.':d.id==='EFFR'?'EFFR 금리 자체의 상대변동률(%)과 변동폭(bp)을 함께 보여줍니다. 상대변동률은 단기 투자수익률을 뜻하지 않습니다. 전월 말은 지난달 마지막 공식 관측일입니다.':d.id==='ESTR'?'ECB €STR는 무담보 익일물 실거래 기반 시장금리입니다. 직전 거래 관측일과 전월 말 대비 상대변동률(%) 및 bp 변동폭을 구분합니다. 상대변동률은 투자수익률이 아닙니다. 기준금리가 0% 이하일 때 상대변동률을 표시하지 않습니다.':d.id==='CALL_KR'?'콜금리의 상대변동률(%)과 변동폭(bp)을 함께 표시합니다. 상대변동률은 하루 동안의 이자수익률을 뜻하지 않습니다. 전월 말은 지난달 마지막 공식 관측일입니다.':d.id==='CD91'?'CD 대표수익률의 상대변동률(%)과 변동폭(bp)입니다. 상대변동률은 CD에 투자해 얻은 수익률이 아닙니다. 전월 말은 지난달 마지막 공식 관측일입니다.':'금리의 상대변동률(%)과 변동폭(bp)입니다. 채권 투자수익률이 아닙니다. 전월 말 기준은 지난달의 마지막 공식 관측일입니다.'}</p></div>`;
+    <p class="ml-gov-foot">${d.id==='SOFR'?'SOFR 금리 자체의 상대변동률(%)과 변동폭(bp)을 함께 표시합니다. 기준 금리가 0% 이하라면 상대변동률 대신 bp만 확인해 주세요. 전월 말은 지난달 마지막 공식 거래 관측일이며 상대변동률은 투자수익률이 아닙니다.':d.id==='TONA'?'일본 TONA 금리의 상대변동률(%)과 변동폭(bp)을 함께 표시합니다. 기준 금리가 0% 이하라면 상대변동률 대신 bp만 확인해 주세요. 전월 말은 지난달 마지막 관측일입니다.':d.id==='EFFR'?'EFFR 금리 자체의 상대변동률(%)과 변동폭(bp)을 함께 보여줍니다. 상대변동률은 단기 투자수익률을 뜻하지 않습니다. 전월 말은 지난달 마지막 공식 관측일입니다.':d.id==='ESTR'?'ECB €STR는 무담보 익일물 실거래 기반 시장금리입니다. 직전 거래 관측일과 전월 말 대비 상대변동률(%) 및 bp 변동폭을 구분합니다. 상대변동률은 투자수익률이 아닙니다. 기준금리가 0% 이하일 때 상대변동률을 표시하지 않습니다.':d.id==='CALL_KR'?'콜금리의 상대변동률(%)과 변동폭(bp)을 함께 표시합니다. 상대변동률은 하루 동안의 이자수익률을 뜻하지 않습니다. 전월 말은 지난달 마지막 공식 관측일입니다.':d.id==='CD91'?'CD 대표수익률의 상대변동률(%)과 변동폭(bp)입니다. 상대변동률은 CD에 투자해 얻은 수익률이 아닙니다. 전월 말은 지난달 마지막 공식 관측일입니다.':'금리의 상대변동률(%)과 변동폭(bp)입니다. 채권 투자수익률이 아닙니다. 전월 말 기준은 지난달의 마지막 공식 관측일입니다.'}</p></div>`;
 }
 function openDetail(id){
   const d=BY_ID[id];if(!d)return;detailId=id;
