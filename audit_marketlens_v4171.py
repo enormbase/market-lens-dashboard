@@ -608,6 +608,7 @@ def check_ecb_decision(data, out, data_dir):
         elif changes[-1][1]['date']!=str(eff) or abs(float(rows[-1]['value'])-float(m['after']))>.001:
             # A later verified rate change must not roll back unrelated series just because the statement is pending.
             warnings.append('ECB DFR newer than saved decision: latest meeting pending')
+        check_single_policy_pending(data,out,rows,'ECB')
         if m['action']=='hold':
             at=[p for p in rows if day(p['date'])<=md]
             if not at or abs(float(at[-1]['value'])-float(m['after']))>.001: errors.append('ECB hold does not match historical DFR')
@@ -615,6 +616,37 @@ def check_ecb_decision(data, out, data_dir):
         errors.append('ECB DFR cross-check failed: '+str(exc)[:100])
     out['notes'].append(f"ECB verified meeting {m['date']} / {m['action']} / {m['after']}%; last change {c['date']} (effective {c['effective_date']}); next {nxt}")
     out['notes'].append('Stored evidence only; upstream authenticity/freshness checked by separate collector')
+
+
+# V4.30.7.4a: validate stored announcement separately from verified effective/observed rate.
+def check_single_policy_pending(data,out,rows,bank):
+    if 'pending_meeting' not in data:return
+    p=data['pending_meeting']; m=data['latest_confirmed']; today=out['today']
+    def fail(msg):out['errors'].append(bank+' pending: '+msg)
+    try:
+        if not isinstance(p,dict):raise ValueError('shape')
+        def day(v):
+            d=parse_day(v)
+            if not isinstance(v,str) or d is None or str(d)!=v:raise ValueError('date')
+            return d
+        d,e,a,n=(day(p['date']),day(p['effective_date']),day(p['series_as_of']),day(data['next_meeting']))
+        if not day(m['date'])<d<=today or not d<=e<=d+timedelta(days=14 if bank=='ECB' else 30) or not a<e or n<=d:raise ValueError('chronology')
+        if any(type(p[k]) not in (float,int) or not math.isfinite(p[k]) for k in ('before','after','change_bp')):raise ValueError('numeric shape')
+        b,c,bp=(p[k] for k in ('before','after','change_bp'))
+        if not (-5<=b<=20 and -5<=c<=20 and 0<abs(bp)<=200 and abs((c-b)*100-bp)<.001 and abs(b-m['after'])<.001 and ((p['action']=='hike' and bp>0) or (p['action']=='cut' and bp<0))):raise ValueError('transition')
+        if 'first_verified_at_utc' in p:raise ValueError('unverified timestamp')
+        if bank=='ECB':
+            u=re.fullmatch(r'https://www\.ecb\.europa\.eu/press/pr/date/(20\d{2})/html/ecb\.mp(\d{6})~[a-f0-9]+\.en\.html',p['statement_url'])
+        else:
+            u=re.fullmatch(r'https://www\.boj\.or\.jp/en/mopo/mpmdeci/mpr_(20\d{2})/k(\d{6})[a-z]\.pdf',p['statement_url'])
+            if p['previous_statement_url']!=m['statement_url'] or not d<day(data['next_meeting_start'])<=n or a<day(m['date']) or (d-a).days>14:raise ValueError('BOJ prior or next meeting')
+        if not u or u[1]!=str(d.year) or u[2]!=d.strftime('%y%m%d'):raise ValueError('official statement URL')
+        matching=[r for r in rows if r['date']==str(a)]
+        if len(matching)!=1 or abs(float(matching[0]['value'])-b)>=.001:raise ValueError('saved baseline not found')
+        if day(rows[-1]['date'])>=e or abs(float(rows[-1]['value'])-b)>=.001 or today>e+timedelta(days=7):
+            out['warnings'].append(bank+' pending announcement needs reconfirmation against latest series/date')
+        out['notes'].append(f"{bank} official announcement {d} / {p['action']} / {b}→{c}% ({bp:+g}bp); effective {e}; recorded series as of {a}; not yet fully verified")
+    except (KeyError,TypeError,ValueError,IndexError,OverflowError) as exc:fail(str(exc))
 
 
 # ML_V4304_BOJ_DECISION — stored evidence, document chronology and BIS cross-check.
@@ -684,6 +716,7 @@ def check_boj_decision(data,out,data_dir):
             i=matches[0]
             if not dates[i-1]<eff<=dates[i] or abs(vals[i-1]-c['before'])>=.001 or abs(vals[i]-c['after'])>=.001:errors.append('BOJ historical change does not match BIS')
             elif changes[-1]!=i or abs(vals[-1]-m['after'])>=.001:warnings.append('BIS newer than saved BOJ decision: latest meeting pending')
+        check_single_policy_pending(data,out,rows,'BOJ')
         if dates[-1]<md:warnings.append('BIS observation precedes BOJ meeting: reconfirmation needed')
         if m['action']=='hold':
             at=[v for d,v in zip(dates,vals) if d<=md]

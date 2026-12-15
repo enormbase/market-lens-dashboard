@@ -217,7 +217,14 @@ def collect(old,today):
     upcoming=[d for d in days if d>latest_day and d>=today.isoformat()]
     if not upcoming: fail('No upcoming official monetary-policy meeting')
     latest=parse_release(download(releases[latest_day]),latest_day,releases[latest_day])
-    verify_latest(latest,active,pair,today)
+    old_pending=old.get('pending_meeting')
+    if old_pending:
+        if latest_day!=old_pending['date'] or any(latest.get(k)!=old_pending.get(k) for k in ('date','action','before','after','change_bp','effective_date','statement_url')):
+            fail('Stored pending ECB announcement conflicts with current official release; manual review required')
+    # V4.30.7.4a: preserve the official effective-date history; do not invent a new point.
+    waiting=latest['action']!='hold' and not equal(active[-1]['value'],latest['after'])
+    if not waiting:
+        verify_latest(latest,active,pair,today)
     # The last change must be backed by the official statement for its precise effective date.
     eff=iso(pair[1]['date']); candidates=[d for d in releases if 0<=(eff-iso(d)).days<=14]
     if not candidates: fail('No official release matching latest effective DFR date')
@@ -228,6 +235,24 @@ def collect(old,today):
             verify_change(m,pair); matched.append(m)
     if len(matched)!=1: fail('Last ECB change announcement cannot be uniquely verified')
     last=matched[0]
+    if waiting:
+        effective=iso(latest['effective_date'])
+        prior_days=sorted(d for d in releases if d<latest_day)
+        if (old.get('country')!='EA' or not old_meeting or not prior_days or prior_days[-1]!=old_meeting['date']
+            or latest_day<=old_meeting['date'] or active[-1]['date']>=latest['effective_date']
+            or not equal(active[-1]['value'],latest['before'])
+            or not equal(old_meeting['after'],latest['before'])
+            or today>effective+timedelta(days=7)):
+            fail('ECB mismatch is not a validated normal publication delay')
+        prior=parse_release(download(releases[prior_days[-1]]),prior_days[-1],releases[prior_days[-1]])
+        fields=('date','action','before','after','change_bp','effective_date','statement_url')
+        if any(prior.get(k)!=old_meeting.get(k) for k in fields) or any(last.get(k)!=(old.get('last_change_decision') or {}).get(k) for k in fields):
+            fail('ECB prior official evidence does not match saved verified state')
+        verify_latest(prior,active,pair,today)
+        p=dict(latest,series_as_of=active[-1]['date'])
+        if old_pending and p['series_as_of']<old_pending['series_as_of']:fail('ECB pending observation regressed')
+        print('PENDING: official ECB announcement verified; effective DFR not yet recorded')
+        return dict(old,pending_meeting=p,next_meeting=upcoming[0])
     if old_meeting.get('date')==latest_day:
         for field in ('action','effective_date','statement_url'):
             if old_meeting.get(field)!=latest.get(field): fail('Saved ECB decision conflicts with official release: '+field)

@@ -101,8 +101,8 @@
   }
   // ML_V43051_FOMC_PENDING: ordinary delay is not a fully verified meeting.
   window.mlRefreshBadge=function(d){
-    const pending=d?.id==='FED'&&typeof validPendingFomc==='function'?validPendingFomc():null;
-    if(pending&&(!snapshot||!snapshot.files))return '<span class="ml-checked ml-checked-warn"><i aria-hidden="true"></i>신규 금리 데이터 반영 대기 중</span>';
+    const pending=d?.id==='FED'&&typeof validPendingFomc==='function'?validPendingFomc():d?.id==='ECB'?window.validPendingEcbMeeting?.():d?.id==='BOJ'?window.validPendingBojMeeting?.():null;
+    if(pending&&(!snapshot||!snapshot.files))return '<span class="ml-checked ml-checked-warn"><i aria-hidden="true"></i>'+(d.id==='FED'?'신규 금리 데이터 반영 대기 중':'저장된 공식 결정 · 재확인 중')+'</span>';
     if(!d||!d.real||!snapshot||!snapshot.files)return '';
     const file=sourceFile(d);
     const info=file&&snapshot.files[file];
@@ -139,7 +139,7 @@
     // standard refresh badge. Keep the original audit/freshness safeguards.
     if(pending){
       const confirmed=ok&&recent&&meetingVerified;
-      return `<span class="ml-checked ml-checked-warn" title="공식 결정과 FRED 관측값은 별도입니다."><i aria-hidden="true"></i>${confirmed?'신규 금리 데이터 반영 대기 중':'저장된 공식 결정 · 재확인 중'}</span>`;
+      return `<span class="ml-checked ml-checked-warn" title="공식 결정과 공식 시계열은 별도입니다."><i aria-hidden="true"></i>${confirmed?'신규 금리 데이터 반영 대기 중':'저장된 공식 결정 · 재확인 중'}</span>`;
     }
     const latestFomc=healthy&&d.id==='FED'?meeting:null;
     const stamp=latestFomc?.first_verified_at_utc;

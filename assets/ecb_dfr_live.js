@@ -19,13 +19,13 @@
     const get=t=>p.find(x=>x.type===t)?.value;
     return `${get('year')}-${get('month')}-${get('day')}`;
   }
-  function validMeetingShape(m){
+  function validMeetingShape(m,allowFuture=false){
     if(!m || !exactDate(m.date) || m.date>berlinDay() || !['hold','hike','cut'].includes(m.action))return false;
     const u=typeof m.statement_url==='string' && m.statement_url.match(meetingURL);
     if(!u || u[1]!==m.date.slice(0,4) || u[2]!==m.date.replace(/-/g,'').slice(2))return false;
     if(![m.before,m.after,m.change_bp].every(v=>typeof v==='number' && Number.isFinite(v)) || !same((m.after-m.before)*100,m.change_bp) || Math.abs(m.change_bp)>200 || [m.before,m.after].some(v=>v< -5||v>20))return false;
     if(m.action==='hold')return same(m.change_bp,0) && m.effective_date===null;
-    return (m.action==='hike'?m.change_bp>0:m.change_bp<0) && exactDate(m.effective_date) && m.effective_date>=m.date && m.effective_date<=berlinDay() && Date.parse(m.effective_date)-Date.parse(m.date)<=14*86400000;
+    return (m.action==='hike'?m.change_bp>0:m.change_bp<0) && exactDate(m.effective_date) && m.effective_date>=m.date && (allowFuture||m.effective_date<=berlinDay()) && Date.parse(m.effective_date)-Date.parse(m.date)<=14*86400000;
   }
   function matchesLast(metric,m){
     const l=metric?.ecbPolicy?.lastChange;
@@ -33,17 +33,24 @@
   }
   function validLatest(metric){
     const j=metric?.ecbPolicy?.decision, m=j?.latest_confirmed, c=j?.last_change_decision;
-    if(!metric?.real || !metric.ecbPolicy?.connected || !validMeetingShape(m) || !matchesLast(metric,c) || c.date>m.date || !exactDate(j.next_meeting) || j.next_meeting<=m.date || berlinDay()>=j.next_meeting || !same(metric.value,m.after) || !same(m.after,c.after))return null;
+    if(j?.pending_meeting||!metric?.real || !metric.ecbPolicy?.connected || !validMeetingShape(m) || !matchesLast(metric,c) || c.date>m.date || !exactDate(j.next_meeting) || j.next_meeting<=m.date || berlinDay()>=j.next_meeting || !same(metric.value,m.after) || !same(m.after,c.after))return null;
     if(m.action==='hold' ? c.effective_date>m.date : !matchesLast(metric,m)||m.date!==c.date)return null;
     return m;
   }
   window.validLatestEcbMeeting=()=>validLatest(d);
+  function validPending(metric){
+    const j=metric?.ecbPolicy?.decision,p=j?.pending_meeting,m=j?.latest_confirmed;
+    if(!metric?.real||!metric.ecbPolicy?.connected||!validMeetingShape(p,true)||p.action==='hold'||'first_verified_at_utc' in p||!validMeetingShape(m)||!matchesLast(metric,j.last_change_decision)||p.date<=m.date||!same(p.before,m.after)||!same(metric.value,p.before)||!exactDate(p.series_as_of)||metric.asOf<p.series_as_of||metric.asOf>=p.effective_date||!metric.series?.some(r=>r.date===p.series_as_of&&same(r.value,p.before))||!exactDate(j.next_meeting)||j.next_meeting<=p.date||berlinDay()>=j.next_meeting||Date.parse(berlinDay())-Date.parse(p.effective_date)>7*86400000)return null;
+    return p;
+  }
+  window.validPendingEcbMeeting=()=>validPending(d);
   const actionLabel=m=>({hold:'동결',hike:'인상',cut:'인하'}[m.action]);
   const colorFor=m=>m.action==='hike'?'price-up':m.action==='cut'?'price-down':'price-flat';
   const bpText=m=>(m.change_bp>0?'+':'')+m.change_bp.toFixed(1)+'bp';
   window.ecbListStatus=function(metric){
     if(!metric?.real || !metric.ecbPolicy?.connected)
       return {c:'price-flat',text:'연동 대기',note:'ECB 공식 예금금리 데이터 연결 확인 중'};
+    if(validPending(metric))return {c:'price-flat ml-fed-pending-observed',text:'최근 적용 금리'};
     const m=validLatest(metric);
     if(m)return {c:colorFor(m),text:actionLabel(m),note:m.date+' ECB 공식 회의 발표문 기준'};
     return {c:'price-flat',text:'회의 확인 중',note:'최신 공식 정책결정 및 적용일을 재확인해야 합니다.'};
@@ -144,6 +151,8 @@
     const m=connected?validLatest(metric):null;
     const saved=validMeetingShape(decision?.latest_confirmed)?decision.latest_confirmed:null;
     const next=exactDate(decision?.next_meeting) && decision.next_meeting>berlinDay()?decision.next_meeting:null;
+    const pending=validPending(metric);
+    const pendingCard=pending?`<div class="fed-event latest"><div class="fed-event-head"><span class="fed-event-label">① 신규 공식 ECB 결정</span><span class="fed-event-date">${pending.date}</span></div><div class="fed-event-main"><strong>금리 ${actionLabel(pending)}</strong><span class="fed-event-delta ${colorFor(pending)}">${bpText(pending)}</span></div><p class="fed-event-desc">${fmt(pending.before)}% → ${fmt(pending.after)}% · 공식 적용일 ${pending.effective_date}</p><p class="fed-pending-notice">공식 발표 확인 기록 · 신규 금리 데이터 반영 대기 중. 현재 값과 차트는 DFR 적용일 이력 기준입니다.</p><a class="fed-event-link" href="${pending.statement_url}" target="_blank" rel="noopener noreferrer">ECB 공식 결정문 ↗</a><p class="fed-event-desc">다음 회의 예정일: ${next||'확인 중'} · <a href="${calendarSource}" target="_blank" rel="noopener noreferrer">ECB 공식 일정 ↗</a></p></div>`:'';
     const meetingCard=`<div class="fed-event latest"><div class="fed-event-head"><span class="fed-event-label">① 최근 공식 ECB 통화정책회의 결과</span><span class="fed-event-date">${m?m.date:saved?'마지막 확인 기록 '+saved.date:'확인 중'}</span></div>
       <div class="fed-event-main"><strong>${m?'금리 '+actionLabel(m):'최근 회의 결과 재확인 중'}</strong><span class="fed-event-delta ${m?colorFor(m):'price-flat'}">${m?bpText(m):'—'}</span></div>
       <p class="fed-event-desc">${m?fmt(m.before)+'% → '+fmt(m.after)+'% · '+(m.action==='hold'?'공식 동결 결정입니다.':'공식 적용일 '+m.effective_date+'의 DFR과 일치합니다.'):'최신 발표문과 공식 예금금리의 일치 여부를 확인하고 있습니다. 금리가 같다는 이유만으로 동결을 추정하지 않습니다.'}</p>
@@ -164,7 +173,7 @@
       <h1 class="drawer-title">유로존 ECB 예금금리</h1>
       <p class="drawer-sub">🇪🇺 유로존 · Deposit Facility Rate · ${connected?'ECB 공식 예금금리 적용일 이력':'공식 자료 연결 확인 중'}</p>
       <div class="detail-price" style="margin-bottom:18px"><strong>${connected?fmt(metric.value)+' <span style="font-size:15px;color:#8393aa">%</span>':'공식 연동 대기'}</strong></div>
-      <div class="fed-policy-events">${meetingCard}${lastCard}</div>
+      <div class="fed-policy-events">${pendingCard||meetingCard}${lastCard}</div>
       <div class="fed-asof"><span>③ 공식 예금금리 최근 적용일 (매일 관측일 아님)</span><b>${latest||'확인 중'}</b></div>
       <div class="detail-chart"><div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;padding:5px 12px 7px"><b>유로존 예금금리 ${detailPeriod} 추이</b><span style="font-size:11px;color:#9cabbc">적용일 이력을 잇는 계단형 차트</span></div><div class="group" style="display:flex;flex-wrap:wrap;margin:6px 11px 10px">${periodButtons}</div>${connected?drawSteps(points,cutoff,windowEnd):'<div class="empty" style="padding:32px">ECB 공식 데이터 수집 후 표시됩니다. 시연 데이터는 사용하지 않습니다.</div>'}</div>
       <div class="drawer-section"><h3>회의 결과·금리 변경·적용일의 차이</h3><p>①은 ECB가 발표한 회의 결과, ②는 공식 시계열에서 실제 예금금리가 마지막으로 바뀐 적용일, ③은 공식 시계열의 최신 적용일입니다. 금리 변경일과 회의일은 다를 수 있습니다. 새 회의가 열리면 최신 발표문 확인 전까지 이전 회의를 최신이라고 표시하지 않습니다.</p></div><div class="drawer-section"><h3>어떤 금리인가요?</h3><p>유럽중앙은행(ECB)이 결정하는 Deposit Facility Rate입니다. €STR 같은 실제 익일물 시장금리나 국채 수익률이 아닙니다. 결정에 따른 예금금리는 공식 적용일에 변경되며, 다음 변경 전까지 같은 예금금리가 유지됩니다.</p></div>

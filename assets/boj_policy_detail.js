@@ -23,12 +23,12 @@
     const d='20'+u[2].slice(0,2)+'-'+u[2].slice(2,4)+'-'+u[2].slice(4,6);
     return exactDate(d)&&d.slice(0,4)===u[1]?d:null;
   }
-  function validMeeting(m){
+  function validMeeting(m,allowFuture=false){
     if(!m||!exactDate(m.date)||m.date>jstDay()||pdfDate(m.statement_url,'statement')!==m.date)return false;
     const prev=pdfDate(m.previous_statement_url,'statement');
     if(!prev||prev>=m.date||![m.before,m.after,m.change_bp].every(Number.isFinite)||[m.before,m.after].some(v=>v< -5||v>20)||Math.abs(m.change_bp)>200||!same((m.after-m.before)*100,m.change_bp))return false;
     if(m.action==='hold')return same(m.change_bp,0)&&m.effective_date===null;
-    return (m.action==='hike'&&m.change_bp>0||m.action==='cut'&&m.change_bp<0)&&exactDate(m.effective_date)&&m.effective_date>=m.date&&m.effective_date<=jstDay()&&days(m.date,m.effective_date)<=30;
+    return (m.action==='hike'&&m.change_bp>0||m.action==='cut'&&m.change_bp<0)&&exactDate(m.effective_date)&&m.effective_date>=m.date&&(allowFuture||m.effective_date<=jstDay())&&days(m.date,m.effective_date)<=30;
   }
   function validDoc(doc,kind,published){
     if(!doc||!exactDate(doc.meeting_date)||!exactDate(doc.release_date)||doc.release_date<doc.meeting_date)return false;
@@ -40,15 +40,22 @@
   }
   function validLatest(d){
     const m=decision?.latest_confirmed,c=decision?.last_change_decision;
-    if(!d?.real||!Array.isArray(d.series)||!validMeeting(m)||!matchesLast(d,c)||c.date>m.date||!same(c.after,m.after)||!same(d.value,m.after)||d.asOf<m.date||!exactDate(decision.next_meeting)||decision.next_meeting<=m.date||jstDay()>=decision.next_meeting)return null;
+    if(decision?.pending_meeting||!d?.real||!Array.isArray(d.series)||!validMeeting(m)||!matchesLast(d,c)||c.date>m.date||!same(c.after,m.after)||!same(d.value,m.after)||d.asOf<m.date||!exactDate(decision.next_meeting)||decision.next_meeting<=m.date||jstDay()>=decision.next_meeting)return null;
     if(m.action==='hold'?c.first_bis_observation_date>=m.date:m.date!==c.date||m.effective_date!==c.effective_date||!same(m.before,c.before)||!same(m.change_bp,c.change_bp))return null;
     return m;
   }
   window.validLatestBojMeeting=()=>validLatest(BY_ID.BOJ);
+  function validPending(d){
+    const p=decision?.pending_meeting,m=decision?.latest_confirmed;
+    if(!d?.real||!validMeeting(p,true)||p.action==='hold'||'first_verified_at_utc' in p||!validMeeting(m)||!matchesLast(d,decision.last_change_decision)||p.date<=m.date||p.previous_statement_url!==m.statement_url||!same(p.before,m.after)||!same(d.value,p.before)||!exactDate(p.series_as_of)||p.series_as_of<m.date||days(p.series_as_of,p.date)>14||d.asOf<p.series_as_of||d.asOf>=p.effective_date||!d.series?.some(r=>r.date===p.series_as_of&&same(r.value,p.before))||!exactDate(decision.next_meeting)||!exactDate(decision.next_meeting_start)||decision.next_meeting_start<=p.date||decision.next_meeting_start>decision.next_meeting||jstDay()>=decision.next_meeting||days(p.effective_date,jstDay())>7)return null;
+    return p;
+  }
+  window.validPendingBojMeeting=()=>validPending(BY_ID.BOJ);
   const actionLabel=m=>({hold:'동결',hike:'인상',cut:'인하'}[m.action]);
   const colorFor=m=>m.action==='hike'?'price-up':m.action==='cut'?'price-down':'price-flat';
   window.bojListStatus=function(d){
     if(!d?.real)return {c:'price-flat',text:'연동 대기',note:'BIS 공식 정책금리 시계열 연동 전'};
+    if(validPending(d))return {c:'price-flat ml-fed-pending-observed',text:'최근 관측 금리'};
     const m=validLatest(d);
     if(m)return {c:colorFor(m),text:actionLabel(m),note:'BOJ '+m.date+' 공식 성명문 확인 · 목표 '+number(m.after,2)+'%'};
     return {c:'price-flat',text:'회의 확인 중',note:'새 BOJ 통화정책회의 결과 확인 전에는 동결 여부를 추정하지 않습니다.'};
@@ -161,6 +168,8 @@
     const signedBp=n=>(n>0?'+':'')+number(n,1)+'bp';
     const matchingChange=connected&&matchesLast(d,c);
     const next=exactDate(decision?.next_meeting)&&exactDate(decision?.next_meeting_start)&&decision.next_meeting_start<=decision.next_meeting&&decision.next_meeting>jstDay()?decision.next_meeting:null;
+    const pending=validPending(d);
+    const pendingCard=pending?`<div class="fed-event latest"><div class="fed-event-head"><span class="fed-event-label">① 신규 공식 BOJ 결정</span><span class="fed-event-date">${pending.date}</span></div><div class="fed-event-main"><strong>금리 ${actionLabel(pending)}</strong><span class="fed-event-delta ${colorFor(pending)}">${signedBp(pending.change_bp)}</span></div><p class="fed-event-desc">${number(pending.before,2)}% → ${number(pending.after,2)}% · 공식 적용일 ${pending.effective_date}</p><p class="fed-pending-notice">공식 발표 확인 기록 · 신규 금리 데이터 반영 대기 중. 현재 값과 차트는 BIS 관측 기준입니다.</p>${sourceLink(pending.statement_url,'BOJ 공식 성명문')}<p class="fed-event-desc">다음 회의 예정일: ${next?decision.next_meeting_start+' ~ '+next:'확인 중'} · ${sourceLink(CALENDAR_URL,'BOJ 공식 일정')}</p></div>`:'';
     const meetingCard=`<div class="fed-event latest"><div class="fed-event-head"><span class="fed-event-label">① 최근 공식 금융정책결정회의 결과</span><span class="fed-event-date">${m?m.date:saved?'최근 확인된 기록: '+saved.date:'확인 중'}</span></div>`+
       `<div class="fed-event-main"><strong>${m?'금리 '+actionLabel(m):'최신 회의 결과 확인 중'}</strong><span class="fed-event-delta ${m?colorFor(m):'price-flat'}">${m?signedBp(m.change_bp):'—'}</span></div>`+
       `<p class="fed-event-desc">${m?number(m.before,2)+'% → '+number(m.after,2)+'% · '+(m.action==='hold'?'공식 성명문으로 확인된 동결 결정입니다.':'공식 적용일 '+m.effective_date+' · BIS 정책금리와 교차검증 완료.'):'최신 공식 성명문과 BIS 정책금리 일치 여부를 확인하고 있습니다. 금리 유지 자체로 동결을 추정하지 않습니다.'}</p>`+
@@ -175,7 +184,7 @@
       `<h1 class="drawer-title">일본은행 BOJ 정책금리</h1>`+
       `<p class="drawer-sub">🇯🇵 일본 · 금융정책결정회의(MPM) · ${connected?'BIS 공식 일별 정책금리':'공식 금리 시계열 확인 중'}</p>`+
       bojRateSummary(d,connected)+
-      `<div class="fed-policy-events">${meetingCard}${lastCard}</div>`+
+      `<div class="fed-policy-events">${pendingCard||meetingCard}${lastCard}</div>`+
       `<div class="fed-asof"><span>③ 공식 정책금리 데이터 관측일</span><b>${connected?safe(d.asOf):'연동 확인 중'}</b></div>`+
       `<div class="detail-chart"><div style="display:flex;justify-content:space-between;gap:8px;padding:5px 12px 7px"><b>BOJ 정책금리 ${detailPeriod} 추이</b><span style="font-size:11px;color:#9cabbc">BIS · BOJ 보고 정책금리</span></div>${detailPeriodButtons()}${connected?stepChart(p):'<div class="empty" style="padding:35px 12px">공식 시계열 연결을 확인 중입니다. 시연 차트를 표시하지 않습니다.</div>'}</div>`+
       `<div class="drawer-section"><h3>이 지표는 무엇인가요?</h3><p>일본은행이 금융정책결정회의에서 정하는 단기 정책금리 목표입니다. 미국 Fed의 목표범위가 아닌 단일 금리(%)로 표시합니다. TONA는 시장에서 실제 거래된 무담보 익일물 콜금리이므로 구분해서 봐야 합니다.</p></div>`+

@@ -192,7 +192,7 @@ def load_policy(today):
     if days!=sorted(set(days)) or days[-1]>today or j.get('as_of')!=str(days[-1]):fail('Invalid BIS chronology or as_of')
     return pts
 
-def build(rows,pts,today,read=read_statement,verify_doc=None):
+def build(rows,pts,today,read=read_statement,verify_doc=None,old=None):
     ordered=sorted(rows.values(),key=lambda r:r['date'])
     today_s=str(today)
     published=[i for i,r in enumerate(ordered) if r['statement_url'] and r['date']<=today_s]
@@ -212,16 +212,40 @@ def build(rows,pts,today,read=read_statement,verify_doc=None):
         eff=cur['effective_date']
         if action=='hold':
             if eff is not None:fail('Same target with new guideline effective date: review required')
-        elif eff is None or not meeting<=eff<=meeting+timedelta(days=30) or eff>today:
+        elif eff is None or not meeting<=eff<=meeting+timedelta(days=30):
             fail('New BOJ target not yet effective, or official effective date unavailable')
         return {'date':str(meeting),'action':action,'before':before,'after':after,'change_bp':bp,
                 'effective_date':str(eff) if eff else None,'statement_url':ordered[idx]['statement_url'],
                 'previous_statement_url':ordered[idx-1]['statement_url']}
     m=decision(i)
-    if pts[-1][0]<iso(m['date']) or not equal(pts[-1][1],m['after']):fail('Latest BOJ decision not confirmed by BIS observation; preserve prior JSON')
     changes=[(a,b) for a,b in zip(pts,pts[1:]) if not equal(a[1],b[1])]
     if not changes:fail('No actual BIS change to verify')
     a,b=changes[-1]
+    old=old or {}; previous=old.get('latest_confirmed') or {}; old_pending=old.get('pending_meeting')
+    fields=('date','action','before','after','change_bp','effective_date','statement_url','previous_statement_url')
+    if old_pending and (m['date']!=old_pending['date'] or any(m.get(k)!=old_pending.get(k) for k in fields)):
+        fail('Stored pending BOJ announcement conflicts with current official release; manual review required')
+    if pts[-1][0]<iso(m['date']) or not equal(pts[-1][1],m['after']):
+        # For an unchanged target, keep the existing stricter hold verification.
+        # Never classify a conflicting observation on/after the effective date as delay.
+        if m['action']=='hold' or not m['effective_date']:fail('Latest BOJ hold not confirmed by BIS observation')
+        if not 0<abs(m['change_bp'])<=200:fail('BOJ pending rate change outside supported range')
+        eff=iso(m['effective_date']); last=old.get('last_change_decision') or {}
+        if (old.get('series')!='BOJ_MEETING' or old.get('country')!='JP'
+            or not previous or m['date']<=previous['date'] or ordered[i-1]['date']!=previous['date']
+            or any(decision(i-1).get(k)!=previous.get(k) for k in fields)
+            or not equal(m['before'],previous['after']) or not equal(pts[-1][1],m['before'])
+            or pts[-1][0]>=eff or pts[-1][0]<iso(previous['date'])
+            or (iso(m['date'])-pts[-1][0]).days>14 or today>eff+timedelta(days=7)
+            or last.get('first_bis_observation_date')!=str(b[0])
+            or not a[0]<iso(last['effective_date'])<=b[0]<=iso(last['effective_date'])+timedelta(days=7)
+            or not equal(last['before'],a[1]) or not equal(last['after'],b[1])):
+            fail('BOJ mismatch is not a validated normal publication delay')
+        p=dict(m,series_as_of=str(pts[-1][0]))
+        if old_pending and p['series_as_of']<old_pending['series_as_of']:fail('BOJ pending observation regressed')
+        print('PENDING: official BOJ announcement verified; BIS observation not yet recorded')
+        return dict(old,pending_meeting=p,next_meeting=ordered[i+1]['date'],next_meeting_start=ordered[i+1]['start_date'])
+    if m['action']!='hold' and iso(m['effective_date'])>today:fail('BOJ rate change observed before official effective date')
     # Start from the last actual BIS change; compare the adjacent BOJ statements.
     candidates=[idx for idx in published if b[0]-timedelta(days=37)<=iso(ordered[idx]['date'])<=b[0]]
     matches=[]
@@ -282,8 +306,8 @@ def main():
     for day,row in current.items():
         if day in past and past[day]!=row:fail('Current and archive BOJ calendar conflict')
     rows={**past,**current}
-    payload=build(rows,pts,today,verify_doc=lambda url:download(url,pdf=True))
     old=json.loads(OUT.read_text(encoding='utf-8')) if OUT.exists() else {}
+    payload=build(rows,pts,today,verify_doc=lambda url:download(url,pdf=True),old=old)
     preserve(old,payload,datetime.now(timezone.utc))
     output=json.dumps(payload,ensure_ascii=False,indent=2)+'\n'
     print(output,end='')
