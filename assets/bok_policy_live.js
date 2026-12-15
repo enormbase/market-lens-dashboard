@@ -3,7 +3,7 @@
    not the US lower/upper range. ECOS observation dates are NOT meeting dates. */
 (function(){ 'use strict';
  const POLICY_URL='https://www.bok.or.kr/portal/singl/baseRate/list.do?dataSeCd=01&menuNo=200656';
- let bokConfirmedMeeting=null;
+ let bokConfirmedMeeting=null,bokDecision=null;
  // ML_V43073: independent official schedule; never infer a policy decision from a calendar.
  let bokCalendar=null,bokCalendarStatus=null;
  const calendarSource='https://www.bok.or.kr/eng/main/contents.do?menuNo=400020';
@@ -68,6 +68,24 @@
    // that a failed collector proves no newer meeting was published.
    return days>=-1;
  }
+ // ML_V43074B: pending announcement, not an ECOS observation.
+ function validPending(metric){
+   const p=bokDecision?.pending_meeting,m=bokConfirmedMeeting,r=metric?.bokPolicy;
+   if(!p||!r?.connected||!m||!bokCalDay(p.date)||!bokCalDay(p.series_as_of)||p.date<=m.date||p.date>bokCalToday()||p.effective_date!==null||'first_verified_at_utc' in p)return null;
+   const span=(a,b)=>(Date.parse(b)-Date.parse(a))/86400000;
+   if(span(p.date,bokCalToday())>7||Math.abs(span(p.date,p.series_as_of))>7||p.series_as_of>r.asOf)return null;
+   if(![p.before,p.after,p.change_bp].every(Number.isFinite)||[p.before,p.after].some(v=>v<0||v>20)||Math.abs(p.change_bp)>200||Math.abs((p.after-p.before)*100-p.change_bp)>.001||!(p.action==='hike'&&p.change_bp>0||p.action==='cut'&&p.change_bp<0)||Math.abs(m.after-p.before)>=.001||Math.abs(metric.value-p.before)>=.001)return null;
+   if(!/^https:\/\/www\.bok\.or\.kr\/portal\/bbs\/P0000559\/view\.do\?nttId=\d{4,15}&menuNo=200690$/.test(p.statement_url||''))return null;
+   if(!r.points.some(x=>x.date===p.series_as_of&&Math.abs(x.value-p.before)<.001)||r.points.some(x=>x.date>=m.date&&Math.abs(x.value-p.before)>=.001))return null;
+   return p;
+ }
+ window.validPendingBokMeeting=()=>validPending(BY_ID.BOK);
+ window.bokListStatus=function(metric){
+   if(!metric?.bokPolicy?.connected)return {c:'price-flat',text:'연동 대기'};
+   if(validPending(metric))return {c:'price-flat ml-fed-pending-observed',text:'최근 관측 금리'};
+   const m=window.validLatestBokMeeting();
+   return m?{c:m.action==='hike'?'price-up':m.action==='cut'?'price-down':'price-flat',text:m.action==='hike'?'인상':m.action==='cut'?'인하':'동결',note:'검증된 한국은행 공식 금통위 발표 결과'}:{c:'price-flat',text:'회의 확인 중'};
+ };
  function stepChart(points){
    const cutoff=new Date(Date.parse(points.at(-1).date+'T00:00:00Z')-DETAIL_DAYS[detailPeriod]*86400000).toISOString().slice(0,10);
    const earlier=points.filter(p=>p.date<cutoff).at(-1);
@@ -129,7 +147,8 @@
  };
  window.openBokPolicyDetail=function(d){
    const r=d.bokPolicy,connected=!!r?.connected;
-   const meeting=connected&&validOfficialMeeting(bokConfirmedMeeting,d.value)?bokConfirmedMeeting:null;
+   const meeting=connected?window.validLatestBokMeeting():null;
+   const pending=validPending(d);
    const last=connected?r.lastChange:null;
    const meetingLabel=meeting?(meeting.action==='hike'?'금리 인상':meeting.action==='cut'?'금리 인하':'금리 동결'):'공식 회의 결과 재확인 중';
    const meetingColor=meeting?(meeting.change_bp>0?'price-up':meeting.change_bp<0?'price-down':'price-flat'):'price-flat';
@@ -142,6 +161,7 @@
      <div class="fed-event-main"><strong>${meetingLabel}</strong><span class="fed-event-delta ${meetingColor}">${meeting?bp(meeting.change_bp):'—'}</span></div>
      <p class="fed-event-desc">${meeting?`한국은행 기준금리를 ${number(meeting.before,2)}%에서 ${number(meeting.after,2)}%로 ${meeting.action==='hold'?'유지':'조정'}한 공식 발표입니다. 확인된 발표 시점을 기준으로 하며 이후 회의는 별도 확인이 필요합니다.`:'최근 금통위의 동결·인상·인하 여부는 공식 통화정책방향 발표문에서만 확인합니다. 금리 수치가 같다는 이유만으로 최근 회의를 동결로 판정하지 않습니다.'}</p>
      ${meeting?`<a class="fed-event-link" target="_blank" rel="noopener noreferrer" href="${safe(meeting.statement_url)}">한국은행 공식 발표문 ↗</a>`:`<a class="fed-event-link" target="_blank" rel="noopener noreferrer" href="${POLICY_URL}">한국은행 공식 기준금리 이력 ↗</a>`}${bokCalendarMarkup(bokCalendar,bokCalendarStatus,bokCalToday())}</div>`;
+   const pendingCard=pending?`<div class="fed-event latest"><div class="fed-event-head"><span class="fed-event-label">① 신규 공식 한국은행 결정</span><span class="fed-event-date">${safe(pending.date)}</span></div><div class="fed-event-main"><strong>금리 ${pending.action==='hike'?'인상':'인하'}</strong><span class="fed-event-delta ${pending.action==='hike'?'price-up':'price-down'}">${bp(pending.change_bp)}</span></div><p class="fed-event-desc">${number(pending.before,2)}% → ${number(pending.after,2)}% · 적용일 별도 확인 필요</p><p class="fed-pending-notice">공식 발표 확인 기록 · 신규 금리 데이터 반영 대기 중. 현재 값과 차트는 ECOS 관측치 기준입니다.</p><a class="fed-event-link" href="${safe(pending.statement_url)}" target="_blank" rel="noopener noreferrer">한국은행 공식 발표문 ↗</a>${bokCalendarMarkup(bokCalendar,bokCalendarStatus,bokCalToday())}</div>`:'';
    const lastCard=`<div class="fed-event"><div class="fed-event-head"><span class="fed-event-label">② 마지막으로 실제 금리가 바뀐 때</span><span class="fed-event-date">${last?'관측 '+safe(last.date):'변경 이력 확인 중'}</span></div>
      <div class="fed-event-main"><strong>${lastLabel}</strong><span class="fed-event-delta ${lastColor}">${last?bp(last.change_bp):'—'}</span></div>
      <p class="fed-event-desc">${last?`${number(last.before,2)}% → ${number(last.after,2)}% · ECOS 시계열에서 금리가 달라진 첫 관측일입니다. 이 날짜는 금통위 결정일과 다를 수 있습니다.`:'시계열에서 최근 변경 이력을 계산할 수 없거나 공식 데이터 연결을 확인 중입니다.'}</p>
@@ -151,7 +171,7 @@
      <h1 class="drawer-title">한국은행 기준금리</h1>
      <p class="drawer-sub">🇰🇷 한국 · 한국은행 금융통화위원회 결정 · ${connected?'ECOS 722Y001 공식 시계열':'공식 데이터 연동 대기'}</p>
      <div class="detail-price" style="margin-bottom:18px"><strong>${connected?number(d.value,2)+' <span style="font-size:15px;color:#8393aa">%</span>':'공식 값 확인 중'}</strong></div>
-     <div class="fed-policy-events">${meetingCard}${lastCard}</div>
+     <div class="fed-policy-events">${pendingCard||meetingCard}${lastCard}</div>
      <div class="fed-asof"><span>③ 공식 금리 데이터 관측일</span><b>${connected?safe(r.asOf):'ECOS 연동 대기'}</b></div>
      <div class="detail-chart"><div style="display:flex;justify-content:space-between;gap:8px;padding:5px 12px 7px"><b>한국은행 기준금리 ${detailPeriod} 추이</b><span style="font-size:11px;color:#9cabbc">${connected?'한국은행 ECOS · 공식 관측치':'연동 전'}</span></div>${detailPeriodButtons()}${chart}</div>
      <div class="drawer-section"><h3>이 지표는 무엇인가요?</h3><p>한국은행 금융통화위원회가 통화정책을 위해 결정하는 기준금리입니다. 미국 Fed처럼 상·하한 범위가 아니라 <b>하나의 금리(%)</b>로 표시합니다. 국고채 수익률과는 다른 정책금리입니다.</p></div>
@@ -166,7 +186,7 @@
   window.validLatestBokMeeting=function(){
     const d=(typeof BY_ID!=='undefined' && BY_ID)?BY_ID.BOK:null;
     if(!d||!d.bokPolicy?.connected||!Number.isFinite(d.value))return null;
-    return validOfficialMeeting(bokConfirmedMeeting,d.value)?bokConfirmedMeeting:null;
+    return !bokDecision?.pending_meeting&&validOfficialMeeting(bokConfirmedMeeting,d.value)?bokConfirmedMeeting:null;
   };
 
  async function load(){
@@ -197,8 +217,8 @@
      d.bokPolicy={connected:true,asOf:data.as_of,lastChange:last||null,points};
      try{
        const mr=await fetch('data/bok_decision.json?ts='+Date.now(),{cache:'no-store'});
-       if(mr.ok){const m=await mr.json();if(m.series==='BOK_MEETING'&&m.latest_confirmed)
-          bokConfirmedMeeting=m.latest_confirmed;
+       if(mr.ok){const m=await mr.json();if(m.series==='BOK_MEETING'&&m.latest_confirmed){
+          bokDecision=m;bokConfirmedMeeting=m.latest_confirmed;}
        if(validOfficialMeeting(bokConfirmedMeeting,d.value))d.bokMeetingStatus=bokConfirmedMeeting.action;}
      }catch(err){console.warn('BOK 금통위 공식 발표 스냅샷 확인 대기:',err.message||err)}
      updateOfficialCoverageBanner();renderHome();renderSectors();renderCompare();

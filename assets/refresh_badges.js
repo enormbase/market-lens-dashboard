@@ -101,7 +101,7 @@
   }
   // ML_V43051_FOMC_PENDING: ordinary delay is not a fully verified meeting.
   window.mlRefreshBadge=function(d){
-    const pending=d?.id==='FED'&&typeof validPendingFomc==='function'?validPendingFomc():d?.id==='ECB'?window.validPendingEcbMeeting?.():d?.id==='BOJ'?window.validPendingBojMeeting?.():null;
+    const pending=d?.id==='FED'&&typeof validPendingFomc==='function'?validPendingFomc():d?.id==='ECB'?window.validPendingEcbMeeting?.():d?.id==='BOJ'?window.validPendingBojMeeting?.():d?.id==='BOK'?window.validPendingBokMeeting?.():d?.id==='RBA'?window.validPendingRbaMeeting?.():null;
     if(pending&&(!snapshot||!snapshot.files))return '<span class="ml-checked ml-checked-warn"><i aria-hidden="true"></i>'+(d.id==='FED'?'신규 금리 데이터 반영 대기 중':'저장된 공식 결정 · 재확인 중')+'</span>';
     if(!d||!d.real||!snapshot||!snapshot.files)return '';
     const file=sourceFile(d);

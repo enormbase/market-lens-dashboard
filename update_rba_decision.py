@@ -351,7 +351,11 @@ def build(policy,previous,today,get=download,now=None):
             evidence[day]=(action,bp,after)
         return evidence[day]
     action,bp,after=read(latest_day,latest_url)
-    if not close(after,rows[-1][1]):raise RuntimeError('RBA statement and policy target mismatch; wait for verified effective-date data')
+    announcement={'date':str(latest_day),'action':action,'before':round(after-bp/100,8),'after':after,'change_bp':bp,'statement_url':latest_url}
+    fields=('date','action','before','after','change_bp','statement_url')
+    saved_pending=(previous or {}).get('pending_meeting')
+    if saved_pending and any(saved_pending.get(k)!=announcement[k] for k in fields):raise RuntimeError('RBA pending evidence changed or regressed; manual review required')
+    if previous and latest_day<dt.date.fromisoformat(check_valid(previous)['date']):raise RuntimeError('RBA source older than saved decision')
     expected_bp=round((new_rate-old_rate)*100,4)
     expected_action='hike' if expected_bp>0 else 'cut'
     candidates={}
@@ -365,6 +369,22 @@ def build(policy,previous,today,get=download,now=None):
     if len(matched)!=1:raise RuntimeError('Cannot uniquely verify last RBA rate-change decision against effective history')
     change_day,change_url=matched[0]
     change={'date':str(change_day),'effective_date':str(effective),'action':expected_action,'before':old_rate,'after':new_rate,'change_bp':expected_bp,'statement_url':change_url}
+    if not close(after,rows[-1][1]):
+        # No inferred effective date: the statement supplies action/bp/target;
+        # the official target history independently supplies the actual effective date.
+        if not previous or action not in ('hike','cut') or not close(announcement['before'],rows[-1][1]) or not 0<=announcement['before']<=20 or not 0<abs(bp)<=200:
+            raise RuntimeError('RBA conflicting statement and policy target')
+        old=check_valid(previous)
+        prior_change=previous.get('last_change_decision') or {}
+        if not (dt.date.fromisoformat(old['date'])<latest_day<=today<=latest_day+dt.timedelta(days=7)
+                and rows[-1][0]<=latest_day and close(old['after'],announcement['before'])
+                and all(prior_change.get(k)==change[k] for k in change)):
+            raise RuntimeError('RBA pending prior evidence or date window invalid; recheck required')
+        future=[d for d in schedule if d>latest_day]
+        if not future:raise RuntimeError('Next official RBA meeting schedule not available')
+        nxt=min(future)
+        pending=dict(announcement,effective_date=None,series_as_of=str(rows[-1][0]))
+        return dict(previous,pending_meeting=pending,next_scheduled_meeting_start=str(schedule[nxt]),next_scheduled_decision_date=str(nxt))
     if action=='hold':
         if effective>latest_day or change_day>=latest_day or not close(bp,0):raise RuntimeError('RBA hold chronology invalid')
         before=after
@@ -405,8 +425,9 @@ def main():
     today=dt.datetime.now(ZoneInfo('Australia/Sydney')).date()
     data=build(read_policy(),previous,today)
     print(json.dumps(data,ensure_ascii=False,indent=2))
+    if data.get('pending_meeting'):print('PENDING: official RBA announcement; target effective-date history not yet confirmed')
     if args.check_live:
-        print('PASS: RBA official statements, calendar and policy history; no file written');return
+        print('PASS: RBA official statement and calendar; policy history pending; no file written' if data.get('pending_meeting') else 'PASS: RBA official statements, calendar and policy history; no file written');return
     if previous==data:
         print('Official RBA decision and calendar unchanged');return
     OUT.parent.mkdir(parents=True,exist_ok=True)

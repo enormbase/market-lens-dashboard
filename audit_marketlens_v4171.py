@@ -370,6 +370,37 @@ def check_bok_decision(data, out):
 
 
 # ML_V43051_FOMC_PENDING — stored announcement vs. official FRED observations.
+def check_bok_rba_pending(data,out,data_dir,bank):
+    if 'pending_meeting' not in data:return
+    try:
+        p=data['pending_meeting']; m=data['latest_confirmed' if bank=='BOK' else 'latest_meeting']; today=out['today']
+        def day(v):
+            d=parse_day(v)
+            if not isinstance(v,str) or d is None or str(d)!=v:raise ValueError('date')
+            return d
+        d,a,old=(day(p['date']),day(p['series_as_of']),day(m['date']))
+        if not old<d<=today or a>today or p['effective_date'] is not None or 'first_verified_at_utc' in p:raise ValueError('chronology or unverified timestamp')
+        if any(type(p[k]) not in (float,int) or not math.isfinite(p[k]) for k in ('before','after','change_bp')):raise ValueError('number shape')
+        b,c,bp=(p[k] for k in ('before','after','change_bp'))
+        if not (0<=b<=20 and 0<=c<=20 and 0<abs(bp)<=200 and abs((c-b)*100-bp)<.001 and abs(b-m['after'])<.001 and ((p['action']=='hike' and bp>0) or (p['action']=='cut' and bp<0))):raise ValueError('transition')
+        if bank=='BOK':
+            if not re.fullmatch(r'https://www\.bok\.or\.kr/portal/bbs/P0000559/view\.do\?nttId=\d{4,15}&menuNo=200690',p['statement_url']) or not d-timedelta(days=7)<=a<=d+timedelta(days=7):raise ValueError('BOK official URL or observation window')
+            policy=json.loads((data_dir/'bok_rate.json').read_text(encoding='utf-8-sig'))
+            if policy.get('series')!='BOK' or policy.get('country')!='KR':raise ValueError('ECOS identity')
+        else:
+            u=re.fullmatch(r'https://www\.rba\.gov\.au/media-releases/(20\d{2})/mr-(\d{2})-\d{2}\.html',p['statement_url'])
+            if not u or u[1]!=str(d.year) or u[2]!=d.strftime('%y') or a>d or a<day(data['last_change_decision']['effective_date']) or not d<day(data['next_scheduled_meeting_start'])<=day(data['next_scheduled_decision_date']):raise ValueError('RBA official URL or schedule')
+            policy=json.loads((data_dir/'rba_policy.json').read_text(encoding='utf-8-sig'))
+            if policy.get('series')!='RBA_POLICY' or policy.get('country')!='AU':raise ValueError('RBA series identity')
+        rows=policy['points']; matching=[r for r in rows if r['date']==str(a)]
+        if len(matching)!=1 or abs(float(matching[0]['value'])-b)>=.001:raise ValueError('saved baseline not found')
+        if today>d+timedelta(days=7) or abs(float(rows[-1]['value'])-b)>=.001 or (bank=='RBA' and day(rows[-1]['date'])>d) or (bank=='BOK' and any(abs(float(r['value'])-b)>=.001 for r in rows if r['date']>=str(old))):
+            out['warnings'].append(bank+' pending announcement needs reconfirmation against series/date')
+        out['notes'].append(f'{bank} official announcement {d} / {p["action"]} / {b}→{c}% ({bp:+g}bp); effective date not independently established; series as of {a}; pending')
+    except (KeyError,TypeError,ValueError,IndexError,OSError,OverflowError) as exc:
+        out['errors'].append(bank+' pending: '+str(exc)[:120])
+
+
 def check_fomc_pending(data,out,data_dir):
     if not isinstance(data,dict):return
     errors,warnings=out['errors'],out['warnings']
@@ -925,11 +956,13 @@ def check_file(path, today, max_age):
         check_bok_calendar(data, out)
     elif name == "bok_decision.json":
         check_bok_decision(data, out)
+        check_bok_rba_pending(data,out,path.parent,"BOK")
     elif name == "fomc_decision.json":
         check_fomc_decision(data, out)
         check_fomc_pending(data, out, path.parent)
     elif name == "rba_decision.json":
         check_rba_decision(data, out, path.parent)
+        check_bok_rba_pending(data,out,path.parent,"RBA")
     elif name == 'boj_decision.json':
         check_boj_decision(data, out, path.parent)
     elif name == 'ecb_decision.json':

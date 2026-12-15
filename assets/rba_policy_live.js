@@ -120,15 +120,25 @@
   }
   function verifiedMeeting(metric){
     const record=metric?.rbaMeeting,m=record?.latest_meeting,c=record?.last_change_decision;
-    if(!metric?.real||!metric.rbaPolicy?.connected||!validSchedule(record)||!matchesLast(metric,c)||c.date>m.date||!close(m.after,c.after)||!close(metric.value,m.after)||m.effective_date!==c.effective_date||m.effective_date>metric.asOf||sydneyDay()>=record.next_scheduled_decision_date)return null;
+    if(record?.pending_meeting||!metric?.real||!metric.rbaPolicy?.connected||!validSchedule(record)||!matchesLast(metric,c)||c.date>m.date||!close(m.after,c.after)||!close(metric.value,m.after)||m.effective_date!==c.effective_date||m.effective_date>metric.asOf||sydneyDay()>=record.next_scheduled_decision_date)return null;
     if(m.action==='hold'){
       if(c.date>=m.date||c.effective_date>m.date)return null;
     }else if(m.date!==c.date||m.statement_url!==c.statement_url||m.action!==c.action||!close(m.before,c.before)||!close(m.change_bp,c.change_bp))return null;
     return m;
   }
+  function validPending(metric){
+    const j=metric?.rbaMeeting,p=j?.pending_meeting,m=j?.latest_meeting,c=j?.last_change_decision;
+    if(!p||!metric?.real||!metric.rbaPolicy?.connected||!validSchedule(j)||!matchesLast(metric,c)||!exactDate(p.date)||!exactDate(p.series_as_of)||p.date<=m.date||p.date>sydneyDay()||spanDays(p.date,sydneyDay())>7||p.series_as_of>p.date||p.series_as_of<c.effective_date||p.effective_date!==null||'first_verified_at_utc' in p||metric.asOf>p.date||p.date>=j.next_scheduled_meeting_start)return null;
+    if(![p.before,p.after,p.change_bp].every(Number.isFinite)||[p.before,p.after].some(v=>v<0||v>20)||Math.abs(p.change_bp)>200||!close((p.after-p.before)*100,p.change_bp)||!(p.action==='hike'&&p.change_bp>0||p.action==='cut'&&p.change_bp<0)||!close(p.before,m.after)||!close(p.before,metric.value))return null;
+    const u=String(p.statement_url||'').match(/^https:\/\/www\.rba\.gov\.au\/media-releases\/(20\d{2})\/mr-(\d{2})-\d{2}\.html$/);
+    if(!u||u[1]!==p.date.slice(0,4)||u[2]!==p.date.slice(2,4)||!metric.series.some(x=>x.date===p.series_as_of&&close(x.value,p.before)))return null;
+    return p;
+  }
+  window.validPendingRbaMeeting=()=>validPending(BY_ID.RBA);
   window.validLatestRbaMeeting=()=>verifiedMeeting(BY_ID.RBA);
   window.rbaListStatus=function(metric){
     if(!metric?.rbaPolicy?.connected)return {c:'price-flat',text:'연동 대기'};
+    if(validPending(metric))return {c:'price-flat ml-fed-pending-observed',text:'최근 적용 금리'};
     const m=verifiedMeeting(metric);
     if(!m)return {c:'price-flat',text:'회의 확인 중',note:'정책금리 변화만으로 마지막 통화정책회의 결과를 추정하지 않습니다.'};
     const action=m.action==='hike'?'인상':m.action==='cut'?'인하':'동결';
@@ -177,6 +187,8 @@
       <p class="fed-event-desc">${meeting?`${fmt(meeting.before)}% → ${fmt(meeting.after)}% · ${meeting.action==='hold'?'공식 발표문으로 확인된 동결 결정입니다.':'공식 적용일 '+meeting.effective_date+' · 정책금리 이력과 교차검증 완료.'}`:'금리가 유지되었다는 사실만으로 동결 여부를 판단하지 않습니다. 최신 공식 발표문과 정책금리 이력을 재확인 중입니다.'}</p>
       ${recorded?sourceLink(recorded.statement_url,recorded.date+' RBA 공식 발표문'):sourceLink(ARCHIVE,'RBA 공식 회의 발표 확인')}
       <p class="fed-event-desc">다음 회의 예정일: ${next?record.next_scheduled_meeting_start+' ~ '+next:'확인 중'} · ${sourceLink(CALENDAR,'RBA 공식 일정')}</p></div>`;
+    const pending=validPending(metric);
+    const pendingCard=pending?`<div class="fed-event latest"><div class="fed-event-head"><span class="fed-event-label">① 신규 공식 RBA 결정</span><span class="fed-event-date">${pending.date}</span></div><div class="fed-event-main"><strong>금리 ${actionLabel(pending)}</strong><span class="fed-event-delta ${pending.action==='hike'?'price-up':'price-down'}">${signedBp(pending.change_bp)}</span></div><p class="fed-event-desc">${fmt(pending.before)}% → ${fmt(pending.after)}% · 적용일 별도 확인 필요</p><p class="fed-pending-notice">공식 발표 확인 기록 · 신규 금리 데이터 반영 대기 중. 현재 값과 차트는 공식 정책금리 적용일 이력 기준입니다.</p>${sourceLink(pending.statement_url,'RBA 공식 결정문')}<p class="fed-event-desc">다음 회의 예정일: ${next?record.next_scheduled_meeting_start+' ~ '+next:'확인 중'} · ${sourceLink(CALENDAR,'RBA 공식 일정')}</p></div>`:'';
     const changeCard=`<div class="fed-event"><div class="fed-event-head"><span class="fed-event-label">② 마지막으로 실제 정책금리가 바뀐 때</span><span class="fed-event-date">${last?'적용 '+last.date:'변경 이력 확인 중'}</span></div>
       <div class="fed-event-main"><strong>${last?fmt(Math.abs(last.change_bp)/100)+'%p '+(last.change_bp>0?'인상':'인하'):'자료 확인 중'}</strong><span class="fed-event-delta ${last?(last.change_bp>0?'price-up':'price-down'):'price-flat'}">${last?signedBp(last.change_bp):'—'}</span></div>
       <p class="fed-event-desc">${last?`${fmt(last.before)}% → ${fmt(last.after)}% · ${matchingChange?'공식 결정일 '+change.date+' · 공식 적용일 '+change.effective_date+'입니다.':'공식 정책금리 변경 적용일이며, 결정문은 재확인 중입니다.'}`:'공식 정책금리 변경 이력을 확인 중입니다.'}</p>
@@ -186,7 +198,7 @@
       <h1 class="drawer-title">호주 RBA 기준금리</h1>
       <p class="drawer-sub">🇦🇺 호주 · Cash Rate Target · ${connected?'RBA 공식 정책금리 적용일 이력':'공식 자료 연결 확인 중'}</p>
       <div class="detail-price" style="margin-bottom:18px"><strong>${connected?fmt(metric.value)+' <span style="font-size:15px;color:#8393aa">%</span>':'공식 연동 대기'}</strong></div>
-      <div class="fed-policy-events">${meetingCard}${changeCard}</div>
+      <div class="fed-policy-events">${pendingCard||meetingCard}${changeCard}</div>
       <div class="fed-asof"><span>③ 공식 정책금리 최신 기록일 (매일 관측일 아님)</span><b>${latest||'확인 중'}</b></div>
       <div class="detail-chart"><div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;padding:5px 12px 7px"><b>호주 기준금리 ${detailPeriod} 추이</b><span style="font-size:11px;color:#9cabbc">적용일 이력을 잇는 계단형 차트</span></div><div class="group" style="display:flex;flex-wrap:wrap;margin:6px 11px 10px">${periodButtons}</div>${connected?drawSteps(points,cutoff,windowEnd):'<div class="empty" style="padding:32px">RBA 공식 데이터 수집 후 표시됩니다. 시연 데이터는 사용하지 않습니다.</div>'}</div>
       <div class="drawer-section"><h3>어떤 금리인가요?</h3><p>호주중앙은행(RBA)이 결정하는 Cash Rate Target입니다. 실제 익일물 거래금리(AONIA)나 국채 수익률이 아닙니다. 결정에 따른 목표금리는 공식 적용일에 변경되며, 다음 변경 전까지 같은 목표가 유지됩니다.</p></div>

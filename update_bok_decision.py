@@ -161,8 +161,9 @@ def parse_decision(html: bytes, chosen: dict) -> dict:
             'before': before, 'after': after, 'statement_url': chosen['statement_url']}
 
 
-def check_ecos(meeting: dict) -> None:
-    data = json.loads(POLICY.read_text(encoding='utf-8'))
+def check_ecos(meeting: dict, data=None) -> None:
+    if data is None:
+        data = json.loads(POLICY.read_text(encoding='utf-8'))
     points = data.get('points') or []
     if (data.get('series') != 'BOK' or data.get('country') != 'KR'
             or len(points) < 12 or data.get('as_of') != points[-1].get('date')):
@@ -177,11 +178,56 @@ def check_ecos(meeting: dict) -> None:
                    if float(a['value']) != float(b['value'])]
         start = meeting['date']
         end = (date.fromisoformat(start) + timedelta(days=7)).isoformat()
-        if not any(start <= b['date'] <= end
-                   and abs(float(a['value']) - meeting['before']) < .001
-                   and abs(float(b['value']) - meeting['after']) < .001
-                   for a, b in changes):
+        if not changes or not (start <= changes[-1][1]['date'] <= end
+                   and abs(float(changes[-1][0]['value']) - meeting['before']) < .001
+                   and abs(float(changes[-1][1]['value']) - meeting['after']) < .001):
             raise RuntimeError('BOK change not found in matching ECOS observation window; preserve old JSON')
+
+
+# ML_V43074B: a verified announcement is not an ECOS observation.
+MEETING_FIELDS = ('date','action','before','after','change_bp','statement_url')
+def reconcile(old, new_meeting, data, today, now=None):
+    new_meeting = dict(new_meeting)
+    previous = old.get('latest_confirmed') or {}
+    old_day = previous.get('date')
+    md = date.fromisoformat(new_meeting['date'])
+    if md > today or (old_day and new_meeting['date'] < old_day):
+        raise RuntimeError('BOK official decision chronology invalid')
+    saved_pending = old.get('pending_meeting')
+    if saved_pending and any(saved_pending.get(k) != new_meeting.get(k) for k in MEETING_FIELDS):
+        raise RuntimeError('BOK pending announcement changed or regressed; manual review required')
+    if old_day == new_meeting['date'] and any(previous.get(k) != new_meeting.get(k) for k in MEETING_FIELDS):
+        raise RuntimeError('Same-date BOK evidence changed; manual review required')
+    # The pending branch accepts only an explicitly announced change from the
+    # last verified rate, with a validated unchanged official series baseline.
+    points = data.get('points') or []
+    if (data.get('series') != 'BOK' or data.get('country') != 'KR' or len(points) < 12
+            or data.get('as_of') != points[-1].get('date')):
+        raise RuntimeError('BOK series identity/as_of invalid')
+    import math
+    days = [date.fromisoformat(p['date']) for p in points]
+    if days != sorted(set(days)) or days[-1] > today or any(type(p['value']) not in (int,float) or not math.isfinite(p['value']) or not 0 <= p['value'] <= 20 for p in points):
+        raise RuntimeError('BOK series chronology/rates invalid')
+    if (old_day and old_day < new_meeting['date'] and new_meeting['action'] in ('hike','cut')
+            and abs(float(points[-1]['value'])-new_meeting['before']) < .001):
+        if (abs(previous['after']-new_meeting['before']) >= .001
+                or not md-timedelta(days=7) <= days[-1] <= md+timedelta(days=7)
+                or today > md+timedelta(days=7)):
+            raise RuntimeError('BOK pending baseline/age invalid; recheck required')
+        check_ecos(previous, data)
+        if any(abs(p['value']-new_meeting['before'])>=.001 for p in points if p['date']>=old_day):
+            raise RuntimeError('BOK policy series changed since verified decision')
+        pending = dict(new_meeting, effective_date=None, series_as_of=data['as_of'])
+        return dict(old, pending_meeting=pending)
+    check_ecos(new_meeting, data)
+    if old_day == new_meeting['date']:
+        if previous.get('first_verified_at_utc'):
+            new_meeting['first_verified_at_utc'] = previous['first_verified_at_utc']
+    elif old_day:
+        new_meeting['first_verified_at_utc'] = (now or datetime.now(timezone.utc)).astimezone(timezone.utc).isoformat(timespec='seconds').replace('+00:00','Z')
+    return {'series':'BOK_MEETING','source':'Bank of Korea monetary-policy press RSS and official release; ECOS cross-check',
+            'latest_confirmed':new_meeting,
+            'note':'Official monetary policy statement parsed and cross-checked against BOK ECOS. Publication date and observation date are distinct.'}
 
 
 def main() -> None:
@@ -195,29 +241,15 @@ def main() -> None:
         raise RuntimeError('Existing BOK decision JSON identity mismatch; refusing update')
     chosen = find_latest(download(RSS))
     new_meeting = parse_decision(download(chosen['statement_url']), chosen)
-    check_ecos(new_meeting)
-    previous = old.get('latest_confirmed') or {}
-    old_day = previous.get('date')
-    if old_day and new_meeting['date'] < old_day:
-        raise RuntimeError('Official BOK feed older than last verified decision; keeping existing JSON')
-    if old_day == new_meeting['date']:
-        if previous.get('action') != new_meeting['action']:
-            raise RuntimeError('Saved BOK action differs from official announcement')
-        for field in ('change_bp', 'before', 'after'):
-            if abs(float(previous[field]) - float(new_meeting[field])) > .001:
-                raise RuntimeError('Saved BOK rates differ from official announcement')
-        if 'first_verified_at_utc' in previous:
-            new_meeting['first_verified_at_utc'] = previous['first_verified_at_utc']
-    elif old_day:
-        new_meeting['first_verified_at_utc'] = datetime.now(timezone.utc).isoformat(timespec='seconds').replace('+00:00', 'Z')
-    payload = {'series': 'BOK_MEETING', 'source': 'Bank of Korea monetary-policy press RSS and official release; ECOS cross-check',
-               'latest_confirmed': new_meeting,
-               'note': 'Official monetary policy statement parsed and cross-checked against BOK ECOS. Publication date and observation date are distinct.'}
+    data = json.loads(POLICY.read_text(encoding='utf-8'))
+    payload = reconcile(old,new_meeting,data,datetime.now(KST).date())
+    if payload.get('pending_meeting'):
+        print('PENDING: official BOK announcement; ECOS not yet confirmed; effective date not independently established')
     print('공식 발표:', new_meeting['date'], new_meeting['action'],
           f"{new_meeting['before']:.2f}% → {new_meeting['after']:.2f}%",
           new_meeting['statement_url'])
     if args.check:
-        print('PASS: 공식 RSS·발표문·ECOS 교차검증 완료, 파일 수정 없음')
+        print('PASS: 공식 RSS·발표문 검증, ECOS 반영 대기; 파일 수정 없음' if payload.get('pending_meeting') else 'PASS: 공식 RSS·발표문·ECOS 교차검증 완료, 파일 수정 없음')
         return
     output = json.dumps(payload, ensure_ascii=False, indent=2) + '\n'
     if OUT.exists() and OUT.read_text(encoding='utf-8') == output:
