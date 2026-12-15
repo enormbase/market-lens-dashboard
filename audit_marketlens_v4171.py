@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Market Lens V4.17.1 — read-only local JSON quality audit.
+"""Market Lens V4.30.7.5 — read-only local JSON quality audit.
 
-Usage: python3 audit_marketlens_v4171.py [--data-dir data] [--max-daily-age 7]
+Usage: python3 audit_marketlens_v4171.py [--data-dir data] [--max-daily-age 7] [--baseline-dir previous_data]
 Standard-library only. Never accesses network, writes files, or invokes Git.
 Checks stored structure and internal consistency; not official-data authenticity.
 """
@@ -366,7 +366,7 @@ def check_bok_decision(data, out):
     if not isinstance(url, str) or not url.startswith("https://"):
         out["warnings"].append("한국은행 공식 발표문 URL 확인 필요")
     out["notes"].append(f"최근 등록 결정 {m.get('date')} / {action} / {before}→{after}%")
-    out["notes"].append("회의 결과는 수동 검증 스냅샷일 수 있음: 실제 최신 발표 여부 별도 확인")
+    out["notes"].append("저장된 공식 발표·ECOS 이력 일치 검사; 실제 최신 발표 여부는 수집기에서 별도 확인")
 
 
 # ML_V43051_FOMC_PENDING — stored announcement vs. official FRED observations.
@@ -938,14 +938,362 @@ def check_bok_calendar(data, out):
         sys.dont_write_bytecode = previous_flag
 
 
-def check_file(path, today, max_age):
+# ML_V43075: strict validation of the registered production schemas.
+# The source identifiers are schema contracts, not evidence that a URL was fetched.
+STRICT_IDENTITIES = {'boj_decision.json': {'series': 'BOJ_MEETING', 'country': 'JP'},
+ 'boj_policy.json': {'series': 'BOJ_POLICY',
+                     'country': 'JP',
+                     'source_url': 'https://data.bis.org/topics/CBPOL/BIS%2CWS_CBPOL%2C1.0/D.JP'},
+ 'bok_calendar.json': {'series': 'BOK_CALENDAR', 'country': 'KR'},
+ 'bok_decision.json': {'series': 'BOK_MEETING'},
+ 'bok_rate.json': {'series': 'BOK', 'country': 'KR', 'source_url': 'https://ecos.bok.or.kr/'},
+ 'bund10.json': {'series': 'BUND10',
+                 'country': 'DE',
+                 'series_key': 'BBSSY.D.REN.EUR.A630.000000WT1010.A',
+                 'frequency': 'daily_businessweek',
+                 'unit': 'percent_per_annum'},
+ 'call_kr.json': {'series': 'CALL_KR',
+                  'country': 'KR',
+                  'source_url': 'https://ecos.bok.or.kr/',
+                  'table': '817Y002',
+                  'item': '010101000'},
+ 'cd91.json': {'series': 'CD91',
+               'country': 'KR',
+               'source_url': 'https://ecos.bok.or.kr/',
+               'table': '817Y002',
+               'item': '010502000'},
+ 'cgb10_chinabond.json': {'series': 'CGB10_CN',
+                          'country': 'CN',
+                          'source_url': 'https://yield.chinabond.com.cn/cbweb-pbc-web/pbc/showHistory?locale=en_US',
+                          'frequency': 'trading_day_observations_only',
+                          'unit': 'percent_per_annum',
+                          'source_id': 'CCDC_CHINABOND_GOVERNMENT_YIELD_CURVE',
+                          'instrument': 'ChinaBond Government Bond Yield Curve (10-year maturity point, YTM)'},
+ 'curve_jp.json': {'series': 'JP_CURVE',
+                   'country': 'JP',
+                   'source_url': 'https://www.mof.go.jp/english/policy/jgbs/reference/interest_rate/index.htm',
+                   'tenors': ['1Y', '2Y', '3Y', '5Y', '7Y', '10Y', '20Y', '30Y', '40Y']},
+ 'curve_kr.json': {'series': 'KR_CURVE',
+                   'country': 'KR',
+                   'source_url': 'https://ecos.bok.or.kr/',
+                   'tenors': ['1Y', '2Y', '3Y', '5Y', '10Y', '20Y', '30Y', '50Y']},
+ 'curve_us.json': {'series': 'US_CURVE',
+                   'country': 'US',
+                   'source_url': 'https://fred.stlouisfed.org/graph/?id=DGS1MO,DGS3MO,DGS6MO,DGS1,DGS2,DGS3,DGS5,DGS7,DGS10,DGS20,DGS30',
+                   'tenors': ['1M', '3M', '6M', '1Y', '2Y', '3Y', '5Y', '7Y', '10Y', '20Y', '30Y']},
+ 'ecb_decision.json': {'series': 'ECB_MEETING', 'country': 'EA'},
+ 'ecb_dfr.json': {'series': 'ECB_DFR',
+                  'country': 'EA',
+                  'source_url': 'https://data.ecb.europa.eu/data/datasets/FM/FM.B.U2.EUR.4F.KR.DFR.LEV',
+                  'frequency': 'policy_effective_dates'},
+ 'effr.json': {'series': 'EFFR',
+               'source_url': 'https://www.newyorkfed.org/markets/reference-rates/effr',
+               'frequency': 'US federal funds business day',
+               'unit': 'percent',
+               'api_url': 'https://markets.newyorkfed.org/api/rates/unsecured/effr/search.json'},
+ 'estr.json': {'series': 'ESTR',
+               'country': 'EA',
+               'source_url': 'https://data.ecb.europa.eu/data/datasets/EST/EST.B.EU000A2X2A25.WT',
+               'series_key': 'EST.B.EU000A2X2A25.WT',
+               'frequency': 'daily_businessweek'},
+ 'fed_target.json': {'series': 'FED',
+                     'source_url': 'https://fred.stlouisfed.org/graph/?id=DFEDTARL,DFEDTARU',
+                     'series_ids': ['DFEDTARL', 'DFEDTARU']},
+ 'fomc_decision.json': {'series': 'FOMC'},
+ 'lpr_cn.json': {'series': 'LPR_CN',
+                 'country': 'CN',
+                 'source_url': 'https://www.boc.cn/fimarkets/lilv/fd32/201310/t20131031_2591219.html',
+                 'frequency': 'monthly_announcement_only',
+                 'unit': 'percent_per_annum',
+                 'instrument': 'China Loan Prime Rate (LPR), 1Y and over-5Y',
+                 'cfets_reference_url': 'https://www.chinamoney.com.cn/chinese/bklpr/'},
+ 'pboc_documents.json': {'series': 'PBOC_DOCUMENTS', 'country': 'CN'},
+ 'pboc_overnight.json': {'series': 'PBOC_ON',
+                         'country': 'CN',
+                         'unit': 'percent_per_annum',
+                         'instrument': 'PBOC_overnight_reverse_repo_policy_rate'},
+ 'rba_decision.json': {'series': 'RBA_DECISION', 'country': 'AU'},
+ 'rba_policy.json': {'series': 'RBA_POLICY', 'country': 'AU', 'frequency': 'policy_effective_dates'},
+ 'sofr.json': {'series': 'SOFR',
+               'source_url': 'https://www.newyorkfed.org/markets/reference-rates/sofr',
+               'frequency': 'US repo business day',
+               'unit': 'percent',
+               'api_url': 'https://markets.newyorkfed.org/api/rates/secured/sofr/search.json'},
+ 'tona.json': {'series': 'TONA',
+               'source_url': 'https://www.stat-search.boj.or.jp/index_en.html',
+               'unit': '%',
+               'db': 'FM01',
+               'code': 'STRDCLUCON'},
+ 'us10y.json': {'series': 'UST10', 'source_url': 'https://fred.stlouisfed.org/series/DGS10'},
+ 'us2y.json': {'series': 'UST2', 'source_url': 'https://fred.stlouisfed.org/series/DGS2'},
+ 'us30y.json': {'series': 'UST30', 'source_url': 'https://fred.stlouisfed.org/series/DGS30'},
+ 'us3m.json': {'series': 'UST3M', 'source_url': 'https://fred.stlouisfed.org/series/DGS3MO'},
+ 'us5y.json': {'series': 'UST5', 'source_url': 'https://fred.stlouisfed.org/series/DGS5'}}
+
+RATE_LIMITS = {
+    'bok_rate.json': (0,20), 'boj_policy.json': (-5,30), 'rba_policy.json': (0,20),
+    'ecb_dfr.json': (-5,20), 'call_kr.json': (-1,50), 'cd91.json': (-1,50),
+    'sofr.json': (0,25), 'effr.json': (0,25), 'tona.json': (-5,30),
+    'estr.json': (-5,25), 'bund10.json': (-15,25),
+    'pboc_overnight.json': (0,15), 'cgb10_chinabond.json': (0,15),
+    **{f: (-5,30) for f in ('us3m.json','us2y.json','us5y.json','us10y.json','us30y.json')},
+}
+
+
+def strict_day(v):
+    d = parse_day(v)
+    if not isinstance(v,str) or d is None or str(d) != v:
+        raise ValueError('invalid ISO date')
+    return d
+
+
+def strict_num(v, low=-100, high=100):
+    if type(v) not in (int,float) or not math.isfinite(v) or not low <= v <= high:
+        raise ValueError('invalid numeric value or range')
+    return v
+
+
+def near(a,b):
+    return abs(a-b)<.001
+
+
+def strict_rows(rows,today,fields, *, positive=False):
+    if not isinstance(rows,list) or len(rows)<2:
+        raise ValueError('missing/short observation list')
+    days=[]
+    for r in rows:
+        d=strict_day(r['date'])
+        if d>today or (days and d<=days[-1]):
+            raise ValueError(f'{d}: future, duplicate or unordered observation')
+        days.append(d)
+        for key,(lo,hi) in fields.items():
+            v=strict_num(r[key],lo,hi)
+            if positive and not lo<v<hi:
+                raise ValueError(f'{d}: outside positive rate limits')
+    return days
+
+
+def check_last_change(data,fields):
+    rows=data['points']; changes=[(a,b) for a,b in zip(rows,rows[1:]) if any(a[k]!=b[k] for k in fields)]
+    m=data.get('last_change')
+    if not changes:
+        if m is not None: raise ValueError('last_change without an observed change')
+        return
+    a,b=changes[-1]
+    if not isinstance(m,dict) or m.get('date')!=b['date']:
+        raise ValueError('last_change date differs from actual history')
+    expected=({'before':a['value'],'after':b['value'],'change_bp':(b['value']-a['value'])*100}
+              if fields==('value',) else {'previous_lower':a['lower'],'previous_upper':a['upper'],
+                 'lower_bp':(b['lower']-a['lower'])*100,'upper_bp':(b['upper']-a['upper'])*100})
+    if any(not near(strict_num(m.get(k),-5000,5000),v) for k,v in expected.items()):
+        raise ValueError('last_change values disagree with observed transition')
+
+
+def strict_meeting(m,today,lo,hi):
+    d=strict_day(m['date']); b=strict_num(m['before'],lo,hi); c=strict_num(m['after'],lo,hi)
+    bp=strict_num(m['change_bp'],-200,200)
+    action=m['action']
+    if d>today or not near((c-b)*100,bp) or not ((action=='hold' and near(bp,0)) or (action=='hike' and bp>0) or (action=='cut' and bp<0)):
+        raise ValueError('decision date/action/change mismatch')
+    strict_stamp(m,d,today)
+    return d
+
+
+def strict_stamp(m,d,today):
+    if 'first_verified_at_utc' not in m:return
+    t=datetime.strptime(m['first_verified_at_utc'],'%Y-%m-%dT%H:%M:%SZ').replace(tzinfo=timezone.utc)
+    if t.date()<d-timedelta(days=1) or t.astimezone(KST).date()>today or t>datetime.now(timezone.utc)+timedelta(minutes=5):
+        raise ValueError('invalid first verification timestamp')
+
+
+def strict_bok(data,out,folder):
+    m=data['latest_confirmed']; d=strict_meeting(m,out['today'],0,20)
+    if not re.fullmatch(r'https://www\.bok\.or\.kr/portal/bbs/P0000559/view\.do\?nttId=\d{4,15}&menuNo=200690',m['statement_url']):
+        raise ValueError('BOK official statement URL invalid')
+    policy=json.loads((folder/'bok_rate.json').read_text(encoding='utf-8-sig'))
+    rows=policy['points']; md=str(d); after=m['after']
+    if m['action']=='hold':
+        at=[r for r in rows if r['date']<=md]
+        if not at or not near(at[-1]['value'],after):raise ValueError('BOK hold contradicts saved history')
+    else:
+        changes=[(a,b) for a,b in zip(rows,rows[1:]) if md<=b['date']<=str(d+timedelta(days=7)) and near(a['value'],m['before']) and near(b['value'],after)]
+        if not changes:raise ValueError('BOK verified change missing from ECOS history')
+    # A later rate observation can precede statement collection; never roll it back solely for lag.
+    if not near(rows[-1]['value'],after) or rows[-1]['date']<md:
+        out['warnings'].append('BOK verified decision and latest ECOS need reconfirmation')
+
+
+def strict_fomc(data,out,folder):
+    today=out['today']; m=data['latest_meeting']; c=data['last_change_meeting']
+    md,cd,eff,checked=[strict_day(v) for v in (m['date'],c['date'],c['effective_date'],data['checked_on'])]
+    if not cd<=md<=checked<=today or not cd<=eff<=today or (eff-cd).days>7:
+        raise ValueError('FOMC decision chronology')
+    def pair(lo,hi):
+        lo,hi=strict_num(lo,0,25),strict_num(hi,0,25)
+        if not 0<hi-lo<=1:raise ValueError('FOMC range width invalid')
+        return lo,hi
+    before=pair(c['before_lower'],c['before_upper']); after=pair(c['after_lower'],c['after_upper']); latest=pair(m['lower'],m['upper'])
+    cb=strict_num(c['change_bp'],-200,200); mb=strict_num(m['change_bp'],-200,200)
+    if not all(near((b-a)*100,cb) for a,b in zip(before,after)) or not ((c['action']=='hike' and cb>0) or (c['action']=='cut' and cb<0)):
+        raise ValueError('FOMC historical change invalid')
+    if latest!=after or not ((m['action']=='hold' and near(mb,0) and md>cd and eff<=md) or (md==cd and m['action']==c['action'] and near(mb,cb))):
+        raise ValueError('FOMC latest decision inconsistent')
+    for obj,d in ((m,md),(c,cd)):
+        if obj['statement_url']!='https://www.federalreserve.gov/newsevents/pressreleases/monetary'+d.strftime('%Y%m%d')+'a.htm':
+            raise ValueError('FOMC statement URL invalid')
+        strict_stamp(obj,d,today)
+    if data.get('next_scheduled_decision_date') is not None:
+        nxt=strict_day(data['next_scheduled_decision_date'])
+        if nxt<=md:raise ValueError('FOMC next meeting chronology')
+        if nxt<=today and not data.get('pending_meeting'):out['warnings'].append('FOMC scheduled meeting reached: reconfirm statement')
+    rows=json.loads((folder/'fed_target.json').read_text(encoding='utf-8-sig'))['points']
+    matches=[(a,b) for a,b in zip(rows,rows[1:]) if b['date']==str(eff)]
+    if len(matches)!=1 or tuple(matches[0][0][k] for k in ('lower','upper'))!=before or tuple(matches[0][1][k] for k in ('lower','upper'))!=after:
+        raise ValueError('FOMC last change inconsistent with FRED historical observation')
+
+
+def strict_curve(data,out):
+    today=out['today']; tenors=data['tenors']; rows=data['snapshots']; dates=[]
+    if not isinstance(rows,list) or len(rows)<2:raise ValueError('curve history missing')
+    for r in rows:
+        d=strict_day(r['date']); rates=r['rates']
+        if d>today or (dates and d<=dates[-1]):raise ValueError('curve chronology invalid')
+        dates.append(d)
+        if not isinstance(rates,dict) or set(rates)!=set(tenors):raise ValueError('curve tenor keys mismatch')
+        # Current collectors save common complete observations; no fake fill. A null is not a numeric observation.
+        for t in tenors: strict_num(rates[t],-5,30)
+    if data['as_of']!=str(dates[-1]):raise ValueError('curve as_of mismatch')
+    if out['name']=='curve_kr.json':
+        h=data['tenor_history']
+        if set(h)!=set(tenors):raise ValueError('KR independent tenor history missing')
+        maps={}
+        for t in tenors:
+            strict_rows(h[t],today,{'value':(-5,30)})
+            maps[t]={r['date']:r['value'] for r in h[t]}
+        common=set.intersection(*(set(v) for v in maps.values()))
+        if common!={r['date'] for r in rows}:raise ValueError('KR curve common dates disagree with independent histories')
+        for r in rows:
+            if any(not near(r['rates'][t],maps[t][r['date']]) for t in tenors):raise ValueError('KR curve/tenor value mismatch')
+        for key in ('history_checked_from','tenor_history_checked_from'):
+            if strict_day(data[key])>today:raise ValueError('KR history check date invalid')
+
+
+def strict_file(data,out,folder):
+    n=out['name']; today=out['today']
+    if n not in STRICT_IDENTITIES:raise ValueError('unregistered production JSON; register schema first')
+    if not isinstance(data,dict):raise ValueError('top-level object required')
+    for k,v in STRICT_IDENTITIES[n].items():
+        if data.get(k)!=v:raise ValueError(f'identity/source/schema mismatch: {k}')
+    if n in RATE_LIMITS:
+        dates=strict_rows(data['points'],today,{'value':RATE_LIMITS[n]},positive=n in ('pboc_overnight.json','cgb10_chinabond.json'))
+        if data['as_of']!=str(dates[-1]):raise ValueError('as_of differs from last observation')
+        if 'start_date' in data and data['start_date']!=str(dates[0]):raise ValueError('start_date mismatch')
+        if n in ('pboc_overnight.json','cgb10_chinabond.json'):
+            if data.get('start_date')!=('2026-11-02' if n=='pboc_overnight.json' else '2016-12-01'):raise ValueError('official coverage start mismatch')
+        if n=='pboc_overnight.json':
+            if not re.fullmatch(r'https://www\.pbc\.gov\.cn/zhengcehuobisi/125207/125213/125431/125475/\d+/index\.html',data['latest_source_url']):raise ValueError('PBOC announcement URL invalid')
+            if (today-dates[-1]).days>7:out['warnings'].append('PBOC overnight announcements need recheck')
+        if n in ('bok_rate.json','rba_policy.json','ecb_dfr.json'):check_last_change(data,('value',))
+        if n=='rba_policy.json':
+            if data['source_url']!='https://www.rba.gov.au/statistics/cash-rate/':raise ValueError('RBA source URL invalid')
+            for k in ('observation_as_of','last_f1_observation_as_of'):
+                if data.get(k) is not None:
+                    stamp=strict_day(data[k])
+                    if stamp>today or (k=='observation_as_of' and stamp<dates[-1]):raise ValueError('RBA F1 watermark invalid')
+            if data.get('verification_source_url') not in (None,'https://www.rba.gov.au/statistics/tables/'):
+                raise ValueError('RBA verification source URL invalid')
+        if n in ('bok_rate.json','boj_policy.json','cgb10_chinabond.json') and (today-dates[-1]).days>15:
+            out['warnings'].append('Daily policy/market observations need recheck (holiday or publication lag possible)')
+    elif n=='fed_target.json':
+        dates=strict_rows(data['points'],today,{'lower':(0,25),'upper':(0,25)})
+        if any(not 0<r['upper']-r['lower']<=1 for r in data['points']):raise ValueError('Fed invalid observed target range')
+        if data['as_of']!=str(dates[-1]) or any(not near(strict_num(data[k],0,25),data['points'][-1][k]) for k in ('lower','upper')):raise ValueError('Fed latest metadata mismatch')
+        check_last_change(data,('lower','upper'))
+        if (today-dates[-1]).days>15:out['warnings'].append('FRED target range observation needs recheck')
+    elif n in CURVE_NAMES:strict_curve(data,out)
+    elif n=='bok_decision.json':strict_bok(data,out,folder)
+    elif n=='fomc_decision.json':strict_fomc(data,out,folder)
+    elif n in ('ecb_decision.json','boj_decision.json','rba_decision.json'):
+        for k in ('latest_meeting' if n=='rba_decision.json' else 'latest_confirmed','last_change_decision'):
+            strict_meeting(data[k],today,0 if n=='rba_decision.json' else -5,20)
+    # LPR, calendars and PBOC documents retain their dedicated validators below.
+
+
+def history_keys(data,name):
+    if 'points' in data:return {('points',r['date']) for r in data['points']}
+    if name in CURVE_NAMES:
+        keys={('curve',r['date'],t) for r in data['snapshots'] for t,v in r['rates'].items() if v is not None}
+        if name=='curve_kr.json':keys.update(('tenor',t,r['date']) for t,rows in data['tenor_history'].items() for r in rows)
+        return keys
+    return set()
+
+
+def check_prior(data,old,out):
+    n=out['name']; missing=history_keys(old,n)-history_keys(data,n)
+    if missing:raise ValueError(f'previous official observation keys lost: {len(missing)}; example {sorted(missing)[0]}')
+    # Official corrections to existing numeric observations are allowed; never manufacture missing dates.
+    fields={'bok_decision.json':'latest_confirmed','fomc_decision.json':'latest_meeting','ecb_decision.json':'latest_confirmed','boj_decision.json':'latest_confirmed','rba_decision.json':'latest_meeting'}
+    if n in fields:
+        k=fields[n]; before,after=old[k],data[k]
+        if after['date']<before['date']:raise ValueError('verified meeting regressed')
+        if after['date']==before['date'] and before.get('first_verified_at_utc')!=after.get('first_verified_at_utc'):
+            raise ValueError('same meeting first verification timestamp changed')
+        pending=old.get('pending_meeting')
+        new_pending=data.get('pending_meeting')
+        if pending and new_pending and new_pending['date']<pending['date']:
+            raise ValueError('pending meeting regressed')
+        if pending and not new_pending and after['date']<pending['date']:
+            raise ValueError('pending announcement lost without verification')
+    if n=='pboc_documents.json':
+        for k in ('latest_report','latest_meeting'):
+            if (data[k]['year'],data[k]['quarter'])<(old[k]['year'],old[k]['quarter']):raise ValueError('PBOC document quarter regressed')
+
+
+def check_us_curve_group(folder,results):
+    by_name={r['name']:r for r in results}
+    names={'3M':'us3m.json','2Y':'us2y.json','5Y':'us5y.json','10Y':'us10y.json','30Y':'us30y.json'}
+    relevant=['curve_us.json',*names.values()]
+    if any(n not in by_name or by_name[n]['errors'] for n in relevant):return
+    def load(n):return json.loads((folder/n).read_text(encoding='utf-8-sig'))
+    try:
+        rows=load('curve_us.json')['snapshots']
+        for t,n in names.items():
+            values={r['date']:r['value'] for r in load(n)['points']}
+            for r in rows:
+                if r['date'] not in values or abs(values[r['date']]-r['rates'][t])>1e-6:
+                    msg=f'US curve and {n} disagree at {r["date"]}'
+                    by_name['curve_us.json']['errors'].append(msg);by_name[n]['errors'].append(msg);break
+    except (ValueError,TypeError,KeyError,OSError,AttributeError) as exc:
+        by_name['curve_us.json']['errors'].append('US curve cross-check: '+str(exc)[:120])
+
+
+def load_strict_json(path):
+    def unique(pairs):
+        result={}
+        for k,v in pairs:
+            if k in result:raise ValueError('duplicate JSON object key: '+k)
+            result[k]=v
+        return result
+    def reject(raw):raise ValueError('non-finite JSON constant: '+raw)
+    return json.loads(path.read_text(encoding='utf-8-sig'),object_pairs_hook=unique,parse_constant=reject)
+
+
+def _check_file(path, today, max_age, baseline=None):
     out = record(path.name, today)
     try:
-        data = json.loads(path.read_text(encoding="utf-8-sig"))
+        data = load_strict_json(path)
     except Exception as exc:
         out["errors"].append(f"JSON 읽기/파싱 실패: {exc}")
         return out
     name = path.name.lower()
+    try:
+        strict_file(data,out,path.parent)
+        if baseline is not None:
+            prior=baseline/path.name
+            if not prior.is_file():raise ValueError('previous baseline file missing')
+            check_prior(data,load_strict_json(prior),out)
+    except (ValueError,TypeError,KeyError,IndexError,OSError,AttributeError,OverflowError) as exc:
+        out['errors'].append('V4.30.7.5: '+str(exc)[:220]);return out
     if name in CURVE_NAMES:
         check_curve(data, out, max_age)
     elif name == "pboc_documents.json":
@@ -980,27 +1328,37 @@ def check_file(path, today, max_age):
     return out
 
 
+def check_file(path,today,max_age,baseline=None):
+    try:return _check_file(path,today,max_age,baseline)
+    except (ValueError,TypeError,KeyError,IndexError,OSError,AttributeError,OverflowError) as exc:
+        out=record(path.name,today);out['errors'].append('Malformed schema: '+str(exc)[:220]);return out
+
+
 def main():
-    p = argparse.ArgumentParser(description="Market Lens V4.17.1 comprehensive read-only JSON audit")
+    p = argparse.ArgumentParser(description="Market Lens V4.30.7.5 comprehensive read-only JSON audit")
     p.add_argument("--data-dir", default="data", help="Path to JSON data directory (default ./data)")
     p.add_argument("--max-daily-age", default=7, type=int, help="Days before advising stale daily/curve data (default 7)")
+    p.add_argument("--baseline-dir", help="Previous verified data directory for history preservation checks")
     args = p.parse_args()
+    baseline = Path(args.baseline_dir).resolve() if args.baseline_dir else None
+    if baseline is not None and not baseline.is_dir():
+        print("오류: baseline directory missing"); return 2
     folder = Path(args.data_dir).resolve()
     if not folder.is_dir():
         print(f"오류: data 폴더를 찾지 못함: {folder}")
         return 2
-    files = sorted(folder.rglob("*.json"))
-    if not files:
-        print(f"오류: JSON 파일을 찾지 못함: {folder}")
-        return 2
+    files = sorted(set(folder.rglob("*.json")) | {folder/n for n in STRICT_IDENTITIES})
     today = datetime.now(KST).date()
-    print(f"마켓렌즈 V4.17.1 — JSON 전체 구조·값 검사 (읽기 전용)")
+    print(f"마켓렌즈 V4.30.7.5 — JSON 전체 구조·값 검사 (읽기 전용)")
     print(f"검사일(KST): {today} | {folder} | {len(files)}개 JSON")
     print("-" * 84)
     results = []
     for path in files:
-        r = check_file(path, today, args.max_daily_age)
+        r = check_file(path, today, args.max_daily_age, baseline)
+        if path.parent!=folder:r['errors'].append('Unexpected nested JSON')
         results.append(r)
+    check_us_curve_group(folder,results)
+    for path,r in zip(files,results):
         status = "오류" if r["errors"] else "주의" if r["warnings"] else "미검사" if not r["covered"] else "확인"
         print(f"[{status}] {path.relative_to(folder)}")
         for note in r["notes"]:
@@ -1015,7 +1373,7 @@ def main():
     print("-" * 84)
     print(f"요약: 전체 {len(files)}개 | 오류 {errors}개 | 주의 {warnings}개 | 상세 미검사 {skipped}개")
     print("파일·API·Git·GitHub는 수정하거나 호출하지 않았습니다. 공식 발표의 진위와 최신성 검증은 별도입니다.")
-    return 1 if errors else 0
+    return 1 if errors or skipped else 0
 
 
 if __name__ == "__main__":

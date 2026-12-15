@@ -35,17 +35,17 @@ def main():
     args=p.parse_args()
     contents=Path(args.audit_log).read_text(encoding='utf-8') if Path(args.audit_log).exists() else ''
     found={}
-    for state, name in re.findall(r'^\[(확인|주의|미검사)\]\s+([\w-]+\.json)\s*$', contents, re.M):
+    for state, name in re.findall(r'^\[(확인|주의|미검사|오류)\]\s+([\w-]+\.json)\s*$', contents, re.M):
         found[name] = (state == '확인')
     # Do not turn all data green on a failed/missing audit.
     audit_ok = os.getenv('ML_AUDIT_RESULT', '') == 'success'
     statuses={}
     for fname, src in SOURCE_FOR_FILE.items():
-        if fname not in found:
-            continue
+        # Emit all registered entries even when the candidate audit fails or a file is absent.
+        # On rollback the candidate outcomes never turn restored data green.
         outcome=os.getenv('ML_SOURCE_'+src.upper(), '').lower()
         statuses[fname] = {
-            'audit_ok': bool(found[fname] and audit_ok),
+            'audit_ok': bool(found.get(fname, False) and audit_ok),
             'collector_outcome': outcome if outcome in ('success', 'failure', 'skipped') else 'unknown',
         }
     checked=dt.datetime.now(ZoneInfo('Asia/Seoul'))

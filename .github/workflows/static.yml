@@ -31,6 +31,11 @@ jobs:
         with:
           python-version: '3.12'
 
+      - name: Save previous verified observation history for audit
+        shell: bash
+        run: |
+          cp -R data "$RUNNER_TEMP/marketlens_prior_data"
+
       - name: Fetch official H.15 Treasury 11 tenors via unified FRED CSV
         id: treasury_rates
         # Use one official source response for both 5 individual yields and
@@ -341,13 +346,13 @@ jobs:
               print('New series:', path)
           PY
 
-      - name: Audit collected indicator JSON (V4.17.2)
+      - name: Audit collected indicator JSON (V4.30.7.5)
         id: marketlens_data_audit
         continue-on-error: true
         shell: bash
         run: |
           set +e
-          python3 audit_marketlens_v4171.py --data-dir data > "$RUNNER_TEMP/marketlens_audit.log" 2>&1
+          python3 audit_marketlens_v4171.py --data-dir data --baseline-dir "$RUNNER_TEMP/marketlens_prior_data" > "$RUNNER_TEMP/marketlens_audit.log" 2>&1
           audit_rc=$?
           set -e
           cat "$RUNNER_TEMP/marketlens_audit.log"
@@ -368,8 +373,9 @@ jobs:
           echo '::warning title=Market Lens data audit failed::Restoring the repository JSON state; invalid updates will not be committed or deployed.'
           git restore --source=HEAD --worktree -- data/
           git clean -f -- data/
-          # Verify fallback again; leave a warning if existing committed JSON is invalid.
-          python3 audit_marketlens_v4171.py --data-dir data || echo '::warning title=Fallback JSON needs review::The last committed JSON did not pass every check.'
+          # Fail closed if the previous commit also fails structural validation.
+          # Retain the candidate audit log for refresh badges (all false on rollback).
+          python3 audit_marketlens_v4171.py --data-dir data --baseline-dir "$RUNNER_TEMP/marketlens_prior_data"
       - name: Commit updated data, if any
         run: |
           git add data/us3m.json data/us2y.json data/us5y.json data/us10y.json data/us30y.json data/fed_target.json data/fomc_decision.json
