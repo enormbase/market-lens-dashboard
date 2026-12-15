@@ -25,3 +25,20 @@ for(const [name,values,includeZero,zeroExpected] of [
 test('nulls preserved and input unchanged',()=>{const v=[[1,null,2],[null,3,4]];const before=JSON.stringify(v);const p=planner(['r','r'],v);assert.equal(JSON.stringify(v),before);assert.equal(p.converted[0][1],null);});
 test('axis markup labels each axis and a single grid',()=>{const p=planner(ids);const l=A.layout(p);const m=A.axisMarkup(p,{left:l.left,pw:400,top:25,ph:290,colors:['a','b','c','d'],widths:l.widths});assert.equal((m.match(/data-axis-position=/g)||[]).length,4);assert.equal((m.match(/<line/g)||[]).length,p.axes.find(a=>a.position==='inner-left').ticks.length);});
 test('regular observation gaps permitted, long gaps remain breaks',()=>{const v=['2026-01-01','2026-01-02','2026-01-05','2026-01-06','2026-02-12'].map(date=>({date,value:1}));const n=A.maxObservationGap(v);assert.ok(n>=3*86400000&&n<30*86400000);});
+
+// V4.30.7.6.1: axis identity is independent of series order and shared color.
+test('axis keys match physical slots and shared membership',()=>{
+ const p=planner(['r','other','r','flow']);const slots={'inner-left':'A','inner-right':'B','outer-left':'C','outer-right':'D'};
+ for(const a of p.axes){const v=A.axisInfo(a,p);assert.equal(v.key,slots[a.position]);assert.deepEqual(v.ids,a.members.map(i=>p.ids[i]));assert.equal(v.shared,a.members.length>1);}
+ assert.equal(p.axes[p.axisOf[0]],p.axes[p.axisOf[2]]);
+});
+test('shared header has neutral text and each member color',()=>{
+ const p=planner(['r','other','r']);const a=p.axes[p.axisOf[0]],colors=['#1766df','#b56800','#087e67'];
+ const m=A.axisHeader(a,p,80,48,'end',colors);assert.match(m,/공통 2개/);assert.match(m,/#475569/);assert.match(m,/data-axis-swatch="a"[^>]*fill="#1766df"/);assert.match(m,/data-axis-swatch="c"[^>]*fill="#087e67"/);assert.doesNotMatch(m,/data-axis-swatch="b"/);
+});
+test('independent axis header and swatch match line color',()=>{
+ const p=planner(['r','other']);const a=p.axes[p.axisOf[1]];const m=A.axisHeader(a,p,80,48,'start',['#1766df','#b56800']);assert.equal((m.match(/#b56800/g)||[]).length,3);assert.match(A.axisAttrs(a,p),/data-axis-key=/);
+});
+test('percent axis uses percent even for currency pair',()=>{
+ const p={ids:['USDKRW'],percent:true},a={members:[0],unit:'%',position:'inner-left',label:'A',colorIndex:0};assert.equal(A.axisInfo(a,p).unit,'%');
+});

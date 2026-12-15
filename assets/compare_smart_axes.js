@@ -47,7 +47,7 @@
       ordered.splice(ordered.indexOf(right),1);
       ordered.splice(1,0,right);
     }
-    ordered.forEach((i,j)=>{axes[i].position=slots[j];});
+    ordered.forEach((i,j)=>{axes[i].position=slots[j];axes[i].label=String.fromCharCode(65+j);});
     axes.forEach(a=>{
       const good=a.members.flatMap(i=>converted[i].filter(Number.isFinite));
       // Calculate in the displayed unit, then convert range/ticks back to the base unit.
@@ -59,7 +59,7 @@
     });
     return {axes,axisOf,factors,converted,distinctAxes:axes.length,ids:ids.slice(),
       shared:axes.length===1 && ids.length>1,
-      note:axes.length===1?'공통 Y축':axes.length+'개 독립 Y축 · 선의 높이나 교차점으로 서로 다른 단위의 크기를 비교할 수 없습니다.'};
+      note:axes.length===1?'공통 Y축':axes.length+'개 독립 Y축 · 서로 다른 축의 선 높이나 교차점으로 수치의 크기를 비교할 수 없습니다.'};
   }
   // Integer multiples of a readable step, so a range crossing zero contains
   // an actual zero tick. Do not force zero into narrow single-sign raw ranges.
@@ -96,12 +96,33 @@
     return Number(value===0?0:value).toLocaleString('ko-KR',{maximumFractionDigits:digits});
   }
   const escape=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
-  function unit(a,plan){return root.MarketLensCompareReadability?.axisUnit(a,plan.ids)||a.unit;}
+  function unit(a,plan){if(plan.percent)return '%';return root.MarketLensCompareReadability?.axisUnit(a,plan.ids)||a.unit;}
+  const positions={'inner-left':'왼쪽 안쪽','outer-left':'왼쪽 바깥쪽','inner-right':'오른쪽 안쪽','outer-right':'오른쪽 바깥쪽'};
+  function axisInfo(a,plan){
+    const ids=a.members.map(i=>plan.ids[i]);
+    const shared=ids.length>1;
+    const shortNames={LPR1:'LPR 1년',LPR5:'LPR 5년',BOJ:'BOJ',KQ_PERSONAL:'개인 순매수',UST3M:'미 국채 3M'};
+    const short=shared?'공통 '+ids.length+'개':shortNames[ids[0]]||String(ids[0]||'').slice(0,14);
+    return {key:a.label||'A',unit:unit(a,plan),ids,shared,short,position:a.position,location:positions[a.position]||''};
+  }
+  function axisHeader(a,plan,xx,top,anchor,colors){
+    const info=axisInfo(a,plan),color=info.shared?'#475569':colors[a.colorIndex%colors.length];
+    const title=info.key+' · '+info.unit;
+    const n=a.members.length,sw=8,gap=3,total=n*sw+(n-1)*gap;
+    const start=anchor==='end'?xx-total:xx;
+    const bars=a.members.map((i,j)=>`<rect data-axis-swatch="${escape(plan.ids[i])}" x="${start+j*(sw+gap)}" y="${top-10}" width="${sw}" height="4" rx="1" fill="${colors[i%colors.length]}"/>`).join('');
+    return `<title>${escape(info.key+' · '+info.location+' · '+info.ids.join(', ')+' ('+info.unit+')')}</title><text x="${xx}" y="${top-30}" text-anchor="${anchor}" fill="${color}" font-size="12" font-weight="700">${escape(title)}</text><text x="${xx}" y="${top-16}" text-anchor="${anchor}" fill="${color}" font-size="10" font-weight="600">${escape(info.short)}</text>${bars}`;
+  }
+  function axisAttrs(a,plan){
+    const info=axisInfo(a,plan);
+    return `data-axis-members="${info.ids.map(escape).join(' ')}" data-axis-position="${info.position}" data-axis-key="${info.key}" data-axis-unit="${escape(info.unit)}" data-axis-location="${info.location}" tabindex="0" role="group" aria-label="${escape(info.key+' · '+info.location+' · '+info.ids.join(', ')+' ('+info.unit+')')}"`;
+  }
   function layout(plan){
     // Reserve independent columns based on actual label lengths, including units.
     const widths={};
     plan.axes.forEach(a=>{
-      const texts=[unit(a,plan),...a.ticks.map(v=>fmt(v,a.step))];
+      const info=axisInfo(a,plan);
+      const texts=[info.key+' · '+info.unit,info.short,...a.ticks.map(v=>fmt(v,a.step))];
       const longest=Math.max(...texts.map(t=>Array.from(String(t)).reduce((w,c)=>w+(/[^\x00-\x7f]/.test(c)?11:7.4),0)));
       widths[a.position]=Math.max(52,Math.ceil(longest+22));
     });
@@ -114,9 +135,8 @@
       const loc=a.position,isLeft=loc.endsWith('left');
       const xx=isLeft?left-10-(loc==='outer-left'?widths['inner-left']:0):left+pw+10+(loc==='outer-right'?widths['inner-right']:0);
       const anchor=isLeft?'end':'start';
-      const color=a.members.length>1?'#52647d':colors[a.colorIndex%colors.length];
-      const members=a.members.map(i=>escape(plan.ids[i])).join(' ');
-      labels+=`<g data-axis-members="${members}" data-axis-position="${loc}"><text x="${xx}" y="${top-10}" text-anchor="${anchor}" fill="${color}" font-size="11" font-weight="700">${escape(unit(a,plan))}</text>`;
+      const color=a.members.length>1?'#475569':colors[a.colorIndex%colors.length];
+      labels+=`<g ${axisAttrs(a,plan)}>${axisHeader(a,plan,xx,top,anchor,colors)}`;
       a.ticks.forEach(t=>{
         const yy=top+ph-(t*a.displayFactor-a.range[0])/(a.range[1]-a.range[0])*ph;
         const zero=t===0;
@@ -127,7 +147,7 @@
     });
     return grid+labels;
   }
-  const API=Object.freeze({version:'V4.30.7.6',plan,niceScale,maxObservationGap,fmt,layout,axisMarkup});
+  const API=Object.freeze({version:'V4.30.7.6.1',plan,niceScale,maxObservationGap,fmt,layout,axisMarkup,axisInfo,axisHeader,axisAttrs});
   root.MarketLensSmartAxes=API;
   // The base inline script renders before external assets load; refresh when ready.
   if(typeof renderCompare==='function'){

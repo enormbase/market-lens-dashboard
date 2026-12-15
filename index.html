@@ -68,6 +68,16 @@
 #compare [data-highlight-id]{outline-offset:3px;cursor:default;}
 #compare .chip b{color:var(--color);}
 #compare [data-chart-series],#compare [data-axis-members]{transition:opacity .12s;}
+#compare [data-axis-members]{cursor:default;outline-offset:2px;}
+#compare #hover-line{pointer-events:none;}
+#compare [data-axis-members].ml-axis-active [data-axis-tick]{font-weight:700;}
+#compare .ml-series-active polyline,#compare .ml-series-active path{stroke-width:3.6;}
+#compare .ml-axis-legend{display:flex;flex-wrap:wrap;gap:8px 16px;width:100%;}
+#compare .ml-axis-legend-item{display:inline-flex;align-items:center;gap:5px;flex-wrap:wrap;max-width:100%;color:#334155;font-size:12px;line-height:1.5;}
+#compare .ml-axis-legend-item b{font-weight:650;}
+#compare .ml-axis-link{font-size:11px;color:#52647d;background:#f3f6fa;border-radius:4px;padding:1px 5px;white-space:normal;}
+#compare .ml-axis-legend-item:focus-visible,#compare [data-axis-members]:focus-visible{outline:2px solid #64748b;}
+
 </style>
 <link rel="stylesheet" href="assets/yield_analysis.css" />
 </head>
@@ -258,7 +268,7 @@ if(BY_ID.PBOC_ON?.real)parts.push('중국 익일물 역레포 정책금리');
 BY_ID.FED.targetRange={lower:3.75,upper:4.00,asOf:'2026-11',connected:false};
 function valueText(d){if(d.id==='CGB10'&&!d.real)return '—';if(['LPR1','LPR5'].includes(d.id)&&!d.real)return '—';return d.id==='ECB'&&!d.real?'연동 대기':d.id==='BOK'&&!d.real?'연동 대기':d.id==='FED'&&d.targetRange?number(d.targetRange.lower,2)+'–'+number(d.targetRange.upper,2)+'%':number(d.value,d.digits);}
 
-const colors=['#1766df','#f49b0b','#16a883','#8653c9'];
+const colors=['#1766df','#b56800','#087e67','#8653c9'];
 const ML_COMPARE_MAX=4;
 const newsDemo=[['속보','통화정책','주요국 중앙은행의 정책금리 방향과 향후 발표 일정 점검'],['시장','주식','미국 대형주와 한국 주식시장의 동조화 흐름 살펴보기'],['지표','물가','다음 소비자물가 발표에서 주목할 핵심 항목들'],['시장','환율','달러 가치와 주요국 환율의 상대적인 움직임'],['시장','원자재','WTI·금·구리 선물가격에서 읽을 수 있는 서로 다른 신호'],['지표','경기','산업생산과 소비심리의 방향이 서로 달라질 때'],['안내','서비스','지표별 원자료와 발표시각 안내 기능 개발 예정']];
 let detailPeriod='5Y';
@@ -476,7 +486,16 @@ if(actually==='pct'&&mlCompareLayout==='overlay'&&window.MarketLensCompareReadab
   const pctAlert=window.MarketLensCompareReadability.percentOutlier(compareIds,aligned);
   window.MarketLensCompareReadability.appendWarning(document.getElementById('compare-chart'),pctAlert);
 }
-const labels=compareIds.map((id,i)=>`<span data-highlight-id="${safe(id)}" tabindex="0"><b style="color:${colors[i]}">●</b> ${BY_ID[id].name} (${BY_ID[id].unit})</span>`).join('');document.getElementById('compare-meta').innerHTML=`<div>${labels}</div><span>● 공식은 실제 연결된 관측치 · 시연 데이터는 분석 예시이며 실시간 시세가 아닙니다. 지표별 출처·관측일은 상세 화면에서 확인</span>`;mlWireCompareHighlight();}
+const axisGroups=[...document.querySelectorAll('#compare-chart [data-axis-members]')];
+const split=mlCompareLayout==='split'&&compareIds.length>1;
+const labels=compareIds.map((id,i)=>{
+  const axis=axisGroups.find(g=>g.dataset.axisMembers.split(' ').includes(id));
+  const unit=axis?.dataset.axisUnit||(actually==='pct'?'%':window.MarketLensCompareReadability?.displayUnit(id,BY_ID[id].unit)||BY_ID[id].unit);
+  const shared=axis?.dataset.axisMembers.split(' ').length>1;
+  const mapping=split?'분리 차트 · '+unit:axis?axis.dataset.axisKey+' · '+axis.dataset.axisLocation+' · '+(shared?'공통 ':'')+unit:unit;
+  return `<span class="ml-axis-legend-item" data-highlight-id="${safe(id)}" tabindex="0"><b style="color:${colors[i]}">● ${safe(BY_ID[id].name)}</b><span class="ml-axis-link" style="border-left:2px solid ${colors[i]}">${safe(mapping)}</span></span>`;
+}).join('');
+document.getElementById('compare-meta').innerHTML=`<div class="ml-axis-legend">${labels}</div><span>● 공식은 실제 연결된 관측치 · 시연 데이터는 분석 예시이며 실시간 시세가 아닙니다. 지표별 출처·관측일은 상세 화면에서 확인</span>`;mlWireCompareHighlight();}
 // Compare tooltip stays inside the visible chart viewport, including a scrolled SVG.
 function mlCompareTooltipLeft(tip,svg,desired){
   const shell=tip.parentElement,offset=shell.scrollLeft||0;
@@ -485,15 +504,24 @@ function mlCompareTooltipLeft(tip,svg,desired){
   return Math.max(offset+6,Math.min(desired,offset+visible-tip.offsetWidth-6));
 }
 function mlCompareTooltipTop(tip,svg,pad){return Math.max(0,svg.getBoundingClientRect().top-tip.parentElement.getBoundingClientRect().top+tip.parentElement.scrollTop)+pad;}
-function mlWireCompareHighlight(){
+function mlCompareHighlight(ids=[]){
   const chart=document.getElementById('compare-chart');
-  const groups=()=>chart.querySelectorAll('[data-chart-series],[data-axis-members]');
-  const highlight=id=>groups().forEach(g=>{const matches=g.dataset.chartSeries===id||g.dataset.axisMembers?.split(' ').includes(id);g.style.opacity=!id||matches?'1':'.26';});
-  document.querySelectorAll('#compare [data-highlight-id]').forEach(el=>{
-    el.addEventListener('mouseenter',()=>highlight(el.dataset.highlightId));
-    el.addEventListener('mouseleave',()=>highlight(null));
-    el.addEventListener('focusin',()=>highlight(el.dataset.highlightId));
-    el.addEventListener('focusout',()=>highlight(null));
+  chart.querySelectorAll('[data-chart-series],[data-axis-members]').forEach(g=>{
+    const members=g.dataset.axisMembers?.split(' ')||[g.dataset.chartSeries];
+    const matches=ids.some(id=>members.includes(id));
+    g.style.opacity=!ids.length||matches?'1':'.26';
+    g.classList.toggle('ml-axis-active',matches&&g.hasAttribute('data-axis-members'));
+    g.classList.toggle('ml-series-active',matches&&g.hasAttribute('data-chart-series'));
+    g.querySelectorAll('[data-axis-swatch]').forEach(s=>{s.style.opacity=!ids.length||!matches||ids.includes(s.dataset.axisSwatch)?'1':'.30';});
+  });
+}
+function mlWireCompareHighlight(){
+  document.querySelectorAll('#compare [data-highlight-id],#compare [data-axis-members]').forEach(el=>{
+    const ids=el.dataset.axisMembers?.split(' ')||[el.dataset.highlightId];
+    el.addEventListener('mouseenter',()=>mlCompareHighlight(ids));
+    el.addEventListener('mouseleave',()=>mlCompareHighlight([]));
+    el.addEventListener('focusin',()=>mlCompareHighlight(ids));
+    el.addEventListener('focusout',e=>{if(!el.contains(e.relatedTarget))mlCompareHighlight([]);});
   });
 }
 // Recalculate SVG geometry on a viewport resize, not on each hover or data fetch.
@@ -503,7 +531,7 @@ function removeCompare(id){compareIds=compareIds.filter(x=>x!==id);renderCompare
 function drawChart(el,ids,rows,m,h,isDetail=false,seriesColors=colors){
   // 기존 V1 UI 유지. 비교 %변동의 0% 눈금/최신값 라벨을 읽기 쉽게 표시.
   // Market Lens V4.18.4 smart raw axes: only the compare/raw chart is altered.
-  let w=1010; const top=isDetail?22:25, bottom=h-40;
+  let w=1010; const top=isDetail?22:48, bottom=h-40;
   const isPct=m==='pct';
   let datasets=ids.map((id,i)=>rows.map(r=>r.vals[i]));
   const mlAxisPlan=(!isDetail&&!isPct&&window.MarketLensSmartAxes)
@@ -550,7 +578,7 @@ function drawChart(el,ids,rows,m,h,isDetail=false,seriesColors=colors){
     for(let q=0;q<=steps;q++)pctTicks.push(Number((axisMin+step*q).toFixed(8)));
   }
   const axisLayout=mlAxisPlan?smart.layout(mlAxisPlan):null;
-  const pctTickWidth=isPct&&!isDetail&&smart?Math.max(54,...pctTicks.map(v=>smart.fmt(v,pctTicks[1]-pctTicks[0]).length*7.5+24)):72;
+  const pctTickWidth=isPct&&!isDetail&&smart?Math.max(88,...pctTicks.map(v=>smart.fmt(v,pctTicks[1]-pctTicks[0]).length*7.5+24)):72;
   const left=isDetail?62:axisLayout?axisLayout.left:isPct?pctTickWidth:72;
   const pctLabelWidth=isPct&&!isDetail?Math.max(92,...datasets.flatMap(a=>{const last=a.findLast(Number.isFinite);return Number.isFinite(last)?[(number(last,2).length+2)*7.5+16]:[];})):92;
   const right=isDetail?(isPct?172:92):axisLayout?axisLayout.right:isPct?pctLabelWidth+16:24;
@@ -577,11 +605,17 @@ function drawChart(el,ids,rows,m,h,isDetail=false,seriesColors=colors){
   const shortDate=s=>((!isDetail&&window.MarketLensCompareZoom?.isShortZoom(rows))||(isDetail&&(DETAIL_DAYS[detailPeriod]<=184||window.MarketLensDetailZoom?.isShortZoom(rows)))?s.slice(5):s.slice(2,7)).replace('-','.');
   let grid='';
   if(isPct){
+    let pctLabels='';
+    const pctPlan={ids,axes:[],percent:true};
+    const pctAxis={members:ids.map((_,i)=>i),unit:'%',position:'inner-left',label:'A',colorIndex:0};
     for(const value of pctTicks){
       const yy=y(value,0);
       grid+=`<line x1="${left}" y1="${yy}" x2="${left+pw}" y2="${yy}" stroke="#e6ecf5" stroke-width="1"/>`;
-      grid+=`<text x="${isDetail?left+pw+12:left-10}" text-anchor="${isDetail?'start':'end'}" y="${yy+4}" fill="${value===0?'#304e80':'#6b7a92'}" font-size="12" font-weight="${value===0?'700':'400'}">${!isDetail&&smart?smart.fmt(value,pctTicks.length>1?pctTicks[1]-pctTicks[0]:1):number(value,Math.abs(value)<1e-7?0:1)}%</text>`;
+      pctLabels+=`<text data-axis-tick="${value}" x="${isDetail?left+pw+12:left-10}" text-anchor="${isDetail?'start':'end'}" y="${yy+4}" fill="${isDetail?(value===0?'#304e80':'#6b7a92'):ids.length>1?'#475569':seriesColors[0]}" font-size="12" font-weight="${value===0?'700':'400'}">${!isDetail&&smart?smart.fmt(value,pctTicks.length>1?pctTicks[1]-pctTicks[0]:1):number(value,Math.abs(value)<1e-7?0:1)}%</text>`;
     }
+    if(!isDetail&&smart){
+      grid+=`<g ${smart.axisAttrs(pctAxis,pctPlan)}>${smart.axisHeader(pctAxis,pctPlan,left-10,top,'end',seriesColors)}${pctLabels}</g>`;
+    }else grid+=pctLabels;
   }else if(mlAxisPlan){
     grid=smart.axisMarkup(mlAxisPlan,{left,pw,top,ph,colors:seriesColors,widths:axisLayout.widths});
   }else{
@@ -666,6 +700,12 @@ function drawChart(el,ids,rows,m,h,isDetail=false,seriesColors=colors){
     const cx=(evt.clientX-rect.left)/rect.width*w;
     const idx=nearestIndex(firstTs+Math.max(0,Math.min(1,(cx-left)/pw))*(lastTs-firstTs));
     const r=rows[idx];
+    if(!isDetail&&ids.length>1&&!evt.buttons){
+      const cy=(evt.clientY-rect.top)/rect.height*h;
+      const distances=datasets.map((arr,j)=>Number.isFinite(arr[idx])?Math.abs(y(arr[idx],j)-cy):Infinity);
+      const min=Math.min(...distances),tol=8*h/rect.height;
+      mlCompareHighlight(min<=tol?ids.filter((_,j)=>distances[j]<=min+1):[]);
+    }
     line.setAttribute('x1',x(idx));line.setAttribute('x2',x(idx));line.setAttribute('opacity','1');
     tip.innerHTML=`<b>${safe(r.date)}</b>`+ids.map((id,j)=>{
       const v=r.vals[j],d=BY_ID[id];
@@ -676,7 +716,7 @@ function drawChart(el,ids,rows,m,h,isDetail=false,seriesColors=colors){
     const xpx=(x(idx)/w)*rect.width;
     tip.style.left=(isDetail?Math.max(6,Math.min(xpx+12,rect.width-185)):mlCompareTooltipLeft(tip,svg,xpx+12))+'px';tip.style.top=(isDetail?12:mlCompareTooltipTop(tip,svg,12))+'px';
   });
-  area.addEventListener('mouseleave',()=>{tip.style.display='none';line.setAttribute('opacity','0');});
+  area.addEventListener('mouseleave',()=>{tip.style.display='none';line.setAttribute('opacity','0');if(!isDetail&&ids.length>1)mlCompareHighlight([]);});
 }
 
 function fedStepPoints(points,field,wd=130,ht=40,pad=2){
