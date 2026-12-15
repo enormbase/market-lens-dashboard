@@ -21,7 +21,7 @@
       needsReview:!usable,displayFactor:factor};
   }
   function plan(ids,byId,rawDatasets,registry){
-    if(!Array.isArray(ids)||!ids.length||ids.length>3||!Array.isArray(rawDatasets)||ids.length!==rawDatasets.length)return null;
+    if(!Array.isArray(ids)||!ids.length||ids.length>4||!Array.isArray(rawDatasets)||ids.length!==rawDatasets.length)return null;
     const axes=[],axisOf=[],factors=[],converted=[];
     ids.forEach((id,i)=>{
       const info=getInfo(id,byId,registry);
@@ -30,65 +30,104 @@
       const magnitude=medianMagnitude(rawDatasets[i]||[],info.factor);
       // Same semantic group, but widely different scales: avoid flattening one series.
       let idx=axes.findIndex(a=>a.key===info.key && (
-        magnitude===null||a.magnitude===null||
-        Math.max(magnitude,a.magnitude)/Math.max(Math.min(magnitude,a.magnitude),1e-12)<=30));
+        magnitude===null||a.magnitudes.every(m=>
+        Math.max(magnitude,m)/Math.max(Math.min(magnitude,m),1e-12)<=30)));
       if(idx<0){idx=axes.length;axes.push({key:info.key,unit:info.unit,displayFactor:info.displayFactor,
         dimension:info.dimension,
-        members:[],magnitude,range:[0,1],colorIndex:i,review:info.needsReview});}
+        members:[],magnitudes:[],range:[0,1],colorIndex:i,review:info.needsReview});}
+      if(magnitude!==null)axes[idx].magnitudes.push(magnitude);
       axes[idx].members.push(i);axisOf.push(idx);factors.push(info.factor);converted.push(values);
     });
-    // Prefer ratio/interest-rate axes on the right when mixing dimensions.
-    // Selecting metrics in a different order should not swap their Y-axis sides.
-    if(axes.length===1){axes[0].position='inner-left';}
-    else if(axes.length>=2){
+    // Keep the established ratio-axis preference, then distribute remaining axes.
+    const slots=['inner-left','inner-right','outer-left','outer-right'];
+    const ordered=axes.map((_,i)=>i);
+    if(axes.length>1){
       const ratio=axes.findIndex(a=>a.dimension==='ratio');
       const right=ratio>=0?ratio:axes.length-1;
-      const others=axes.map((_,i)=>i).filter(i=>i!==right);
-      others.forEach((i,j)=>{axes[i].position=j===0?'inner-left':'outer-left';});
-      axes[right].position='right';
+      ordered.splice(ordered.indexOf(right),1);
+      ordered.splice(1,0,right);
     }
+    ordered.forEach((i,j)=>{axes[i].position=slots[j];});
     axes.forEach(a=>{
-      const good=a.members.flatMap(i=>converted[i].filter(v=>v!==null&&Number.isFinite(v)));
-      if(!good.length){a.range=[-1,1];return;}
-      const mi=Math.min(...good),ma=Math.max(...good);
-      const span=ma-mi || Math.max(Math.abs(ma),1)*.07;
-      a.range=[mi-span*.15,ma+span*.15];
+      const good=a.members.flatMap(i=>converted[i].filter(Number.isFinite));
+      // Calculate in the displayed unit, then convert range/ticks back to the base unit.
+      const factor=a.displayFactor;
+      const nice=niceScale(good.map(v=>v/factor));
+      a.range=nice.range.map(v=>v*factor);
+      a.ticks=nice.ticks;
+      a.step=nice.step;
     });
     return {axes,axisOf,factors,converted,distinctAxes:axes.length,ids:ids.slice(),
       shared:axes.length===1 && ids.length>1,
       note:axes.length===1?'공통 Y축':axes.length+'개 독립 Y축 · 선의 높이나 교차점으로 서로 다른 단위의 크기를 비교할 수 없습니다.'};
   }
-  function fmt(value,range){
-    const size=Math.abs((range[1]-range[0])||1);
-    const digits=size>=100?0:size>=10?1:size>=1?2:size>=.1?3:4;
-    return Number(value).toLocaleString('ko-KR',{maximumFractionDigits:digits,minimumFractionDigits:0});
-  }
-  // Called once per horizontal gridline; independently labeled axes have a single shared SVG plot.
-  function axisTickMarkup(plan,q,layout){
-    const {left,pw,top,ph,colors}=layout;
-    const yy=top+ph*q/5;
-    let parts='';
-    plan.axes.forEach((a,k)=>{
-      const value=a.range[1]-(a.range[1]-a.range[0])*q/5;
-      const display=value/(a.displayFactor||1);
-      const loc=a.position|| (k===0?'inner-left':'right');
-      const xx=loc==='inner-left'?left-10:loc==='outer-left'?left-94:left+pw+12;
-      const anchor=loc==='right'?'start':'end';
-      const color=plan.shared?'#52647d':colors[a.colorIndex%colors.length];
-      const text=fmt(display,[a.range[0]/a.displayFactor,a.range[1]/a.displayFactor]);
-      parts+=`<text x="${xx}" y="${yy+4}" text-anchor="${anchor}" fill="${color}" font-size="11">${text}</text>`;
-      if(q===0){
-        const ux=loc==='inner-left'?left-10:loc==='outer-left'?left-94:left+pw+12;
-
-    const displayUnit=(root.MarketLensCompareReadability&&typeof root.MarketLensCompareReadability.axisUnit==='function')
-      ?root.MarketLensCompareReadability.axisUnit(a,plan.ids||[]):a.unit;
-    const safeUnit=String(displayUnit).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-        parts+=`<text x="${ux}" y="${top-9}" text-anchor="${anchor}" fill="${color}" font-size="10" font-weight="700">${safeUnit}</text>`;
-      }
+  // Integer multiples of a readable step, so a range crossing zero contains
+  // an actual zero tick. Do not force zero into narrow single-sign raw ranges.
+  function niceScale(values,includeZero=false){
+    const good=values.filter(Number.isFinite);
+    let lo=good.length?Math.min(...good):-1,hi=good.length?Math.max(...good):1;
+    if(includeZero){lo=Math.min(lo,0);hi=Math.max(hi,0);}
+    const span=hi-lo || Math.max(Math.abs(hi)*.08,.000001);
+    const pad=span*.06;
+    let low=lo-pad,high=hi+pad;
+    if(lo>=0)low=Math.max(0,low);
+    if(hi<=0)high=Math.min(0,high);
+    if(lo===0&&hi===0){low=0;high=span;}
+    const target=(high-low)/5;
+    const power=10**Math.floor(Math.log10(target));
+    const normalized=target/power;
+    const step=(normalized<=1.5?1:normalized<=2.25?2:normalized<=3.75?2.5:normalized<=7.5?5:10)*power;
+    let start=Math.floor(low/step+1e-10),end=Math.ceil(high/step-1e-10);
+    if(start===end)end++;
+    const ticks=Array.from({length:end-start+1},(_,i)=>{
+      const n=start+i;return n===0?0:Number((n*step).toPrecision(14));
     });
-    return parts;
+    return {range:[ticks[0],ticks.at(-1)],ticks,step};
   }
-  const API=Object.freeze({version:'V4.18.4',plan,axisTickMarkup});
+  function maxObservationGap(points){
+    const dates=(points||[]).filter(p=>Number.isFinite(p.value)).map(p=>Date.parse(p.date+'T00:00:00Z')).filter(Number.isFinite).sort((a,b)=>a-b);
+    const gaps=dates.slice(1).map((d,i)=>d-dates[i]).filter(v=>v>0).sort((a,b)=>a-b);
+    // Allow normal weekends/holidays, weekly and monthly cadence; a much
+    // longer gap remains visibly blank. A one-point series is not extrapolated.
+    return Math.max(7*86400000,(gaps[Math.floor(gaps.length/2)]||86400000)*3);
+  }
+  function fmt(value,step){
+    const digits=Math.max(0,Math.min(20,Math.ceil(-Math.log10(step))+1));
+    return Number(value===0?0:value).toLocaleString('ko-KR',{maximumFractionDigits:digits});
+  }
+  const escape=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  function unit(a,plan){return root.MarketLensCompareReadability?.axisUnit(a,plan.ids)||a.unit;}
+  function layout(plan){
+    // Reserve independent columns based on actual label lengths, including units.
+    const widths={};
+    plan.axes.forEach(a=>{
+      const texts=[unit(a,plan),...a.ticks.map(v=>fmt(v,a.step))];
+      const longest=Math.max(...texts.map(t=>Array.from(String(t)).reduce((w,c)=>w+(/[^\x00-\x7f]/.test(c)?11:7.4),0)));
+      widths[a.position]=Math.max(52,Math.ceil(longest+22));
+    });
+    return {widths,left:12+(widths['inner-left']||0)+(widths['outer-left']||0),right:Math.max(34,12+(widths['inner-right']||0)+(widths['outer-right']||0))};
+  }
+  function axisMarkup(plan,{left,pw,top,ph,colors,widths}){
+    let grid='',labels='';
+    // Draw horizontal grid once (the primary left axis). Other axes have their own ticks.
+    plan.axes.forEach(a=>{
+      const loc=a.position,isLeft=loc.endsWith('left');
+      const xx=isLeft?left-10-(loc==='outer-left'?widths['inner-left']:0):left+pw+10+(loc==='outer-right'?widths['inner-right']:0);
+      const anchor=isLeft?'end':'start';
+      const color=a.members.length>1?'#52647d':colors[a.colorIndex%colors.length];
+      const members=a.members.map(i=>escape(plan.ids[i])).join(' ');
+      labels+=`<g data-axis-members="${members}" data-axis-position="${loc}"><text x="${xx}" y="${top-10}" text-anchor="${anchor}" fill="${color}" font-size="11" font-weight="700">${escape(unit(a,plan))}</text>`;
+      a.ticks.forEach(t=>{
+        const yy=top+ph-(t*a.displayFactor-a.range[0])/(a.range[1]-a.range[0])*ph;
+        const zero=t===0;
+        if(loc==='inner-left')grid+=`<line x1="${left}" y1="${yy}" x2="${left+pw}" y2="${yy}" stroke="${zero?'#9babc3':'#e6ecf5'}" ${zero?'stroke-dasharray="4 4"':''}/>`;
+        labels+=`<text data-axis-tick="${t}" x="${xx}" y="${yy+4}" text-anchor="${anchor}" fill="${color}" font-size="12" font-weight="${zero?'700':'400'}">${fmt(t,a.step)}</text>`;
+      });
+      labels+='</g>';
+    });
+    return grid+labels;
+  }
+  const API=Object.freeze({version:'V4.30.7.6',plan,niceScale,maxObservationGap,fmt,layout,axisMarkup});
   root.MarketLensSmartAxes=API;
   // The base inline script renders before external assets load; refresh when ready.
   if(typeof renderCompare==='function'){

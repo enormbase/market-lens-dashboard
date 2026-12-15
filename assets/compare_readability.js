@@ -3,7 +3,7 @@
    the SAME aligned rows with a common time span, preserving tooltip behavior. */
 (function(root){
   'use strict';
-  const VERSION='V4.19.8';
+  const VERSION='V4.30.7.6';
   const currencyNames={KRW:'원',JPY:'엔',CNY:'위안',USD:'USD',EUR:'EUR',GBP:'GBP'};
   function displayUnit(id,rawUnit){
     const unit=String(rawUnit||'');
@@ -98,8 +98,8 @@
         v.tip.style.display='block';
         const bounds=v.svg.getBoundingClientRect();
         const viewWidth=v.svg.viewBox.baseVal.width||1010;
-        v.tip.style.left=Math.max(6,Math.min(Math.max(6,bounds.width-220),x/viewWidth*bounds.width+10))+'px';
-        v.tip.style.top='8px';
+        v.tip.style.left=root.mlCompareTooltipLeft(v.tip,v.svg,x/viewWidth*bounds.width+10)+'px';
+        v.tip.style.top=root.mlCompareTooltipTop(v.tip,v.svg,8)+'px';
       });
     }
     function clear(){
@@ -120,12 +120,12 @@
     });
   }
   function renderSplit(el,ids,rows,mode,drawChart,byId,colors){
-    if(!el||!Array.isArray(ids)||ids.length<2||ids.length>3||!Array.isArray(rows))return false;
+    if(!el||!Array.isArray(ids)||ids.length<2||ids.length>4||!Array.isArray(rows))return false;
     el.textContent='';
     const explain=document.createElement('div');
     explain.className='ml-compare-split-note';
     explain.style.cssText='padding:8px 8px 12px;font-size:12px;color:#6b7a92;line-height:1.6';
-    explain.textContent='분리 보기: 각 지표가 자기 Y축 범위를 사용합니다. 세 차트의 선 높이로 절대적인 크기나 변화율 크기를 비교할 수 없습니다. 날짜축은 동일합니다.';
+    explain.textContent='분리 보기: 각 지표가 자기 Y축 범위를 사용합니다. 각 차트의 선 높이로 절대적인 크기나 변화율 크기를 비교할 수 없습니다. 날짜축은 동일합니다.';
     el.appendChild(explain);
     ids.forEach((id,i)=>{
       const info=byId[id];

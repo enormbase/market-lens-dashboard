@@ -203,8 +203,8 @@
         const svgbox = g.svg.getBoundingClientRect();
         const vb = g.svg.viewBox.baseVal;
         const target = (x / vb.width) * svgbox.width + 10;
-        tip.style.left = clamp(target, 8, Math.max(8, svgbox.width - 260)) + 'px';
-        tip.style.top = '8px';
+        tip.style.left = root.mlCompareTooltipLeft(tip,g.svg,target) + 'px';
+        tip.style.top = root.mlCompareTooltipTop(tip,g.svg,8)+'px';
       }
     });
     const status = document.getElementById('ml-v4199-status');
@@ -423,7 +423,7 @@
       if (!g) return;
       g.area.style.cursor = state.tool === 'pan' && state.zoom ? 'grab' : 'crosshair';
       g.area.addEventListener('pointerdown', e => {
-        if (e.button !== 0 || !currentBounds()) return;
+        if (e.button !== 0 || !currentBounds() || (e.pointerType==='touch'&&node.classList.contains('ml-compare-scroll'))) return;
         e.preventDefault();
         const f = fractionForClient(g, e.clientX);
         state.drag = {
@@ -450,7 +450,7 @@
   root.MarketLensCompareZoom = Object.freeze({version: VERSION, baseline, eligibleBase, isShortZoom, resetZoom});
   root.addEventListener('pointermove', onPointerMove);
   root.addEventListener('pointerup', onPointerUp);
-  root.addEventListener('pointercancel', onPointerUp);
+  root.addEventListener('pointercancel', e=>{if(state.drag?.pointerId===e.pointerId){state.drag.geometry.svg.querySelector('.ml-v4199-range')?.remove();state.drag=null;}});
   document.addEventListener('keydown', e => {
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
     if (!state.selectedDate || !document.getElementById('compare')?.classList.contains('active')) return;
