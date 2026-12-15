@@ -101,30 +101,35 @@
   function axisInfo(a,plan){
     const ids=a.members.map(i=>plan.ids[i]);
     const shared=ids.length>1;
-    const shortNames={LPR1:'LPR 1년',LPR5:'LPR 5년',BOJ:'BOJ',KQ_PERSONAL:'개인 순매수',UST3M:'미 국채 3M'};
-    const short=shared?'공통 '+ids.length+'개':shortNames[ids[0]]||String(ids[0]||'').slice(0,14);
+    const short=shared?'공통축':String(ids[0]||'');
     return {key:a.label||'A',unit:unit(a,plan),ids,shared,short,position:a.position,location:positions[a.position]||''};
   }
   function axisHeader(a,plan,xx,top,anchor,colors){
     const info=axisInfo(a,plan),color=info.shared?'#475569':colors[a.colorIndex%colors.length];
-    const title=info.key+' · '+info.unit;
-    const n=a.members.length,sw=8,gap=3,total=n*sw+(n-1)*gap;
-    const start=anchor==='end'?xx-total:xx;
-    const bars=a.members.map((i,j)=>`<rect data-axis-swatch="${escape(plan.ids[i])}" x="${start+j*(sw+gap)}" y="${top-10}" width="${sw}" height="4" rx="1" fill="${colors[i%colors.length]}"/>`).join('');
-    return `<title>${escape(info.key+' · '+info.location+' · '+info.ids.join(', ')+' ('+info.unit+')')}</title><text x="${xx}" y="${top-30}" text-anchor="${anchor}" fill="${color}" font-size="12" font-weight="700">${escape(title)}</text><text x="${xx}" y="${top-16}" text-anchor="${anchor}" fill="${color}" font-size="10" font-weight="600">${escape(info.short)}</text>${bars}`;
+    const dotsWidth=info.shared?a.members.length*9:0;
+    const labelX=anchor==='end'?xx-dotsWidth-(info.shared?4:0):xx;
+    const dotsStart=anchor==='end'?xx-dotsWidth+4:xx+39;
+    const dots=info.shared?a.members.map((i,j)=>`<circle data-axis-swatch="${escape(plan.ids[i])}" cx="${dotsStart+j*9}" cy="${top-18}" r="3" fill="${colors[i%colors.length]}"/>`).join(''):'';
+    return `<title>${escape(info.location+' · '+info.ids.join(', ')+' ('+info.unit+')')}</title><text data-axis-heading="true" x="${labelX}" y="${top-15}" text-anchor="${anchor}" fill="${color}" font-size="10" font-weight="600">${escape(info.short)}</text>${dots}`;
   }
+  function tickLabel(value,step,u){
+    return `<tspan data-axis-value="true">${escape(fmt(value,step))}</tspan>${u?`<tspan data-axis-unit-label="true" dx="2" font-size="9">${escape(u)}</tspan>`:''}`;
+  }
+  // Conservative CSS-independent estimates reserve a column for the whole label.
+  function textWidth(t,ascii=7.5,wide=12){return Array.from(String(t)).reduce((w,c)=>w+(/[^\x00-\x7f]/.test(c)?wide:ascii),0);}
+
   function axisAttrs(a,plan){
     const info=axisInfo(a,plan);
-    return `data-axis-members="${info.ids.map(escape).join(' ')}" data-axis-position="${info.position}" data-axis-key="${info.key}" data-axis-unit="${escape(info.unit)}" data-axis-location="${info.location}" tabindex="0" role="group" aria-label="${escape(info.key+' · '+info.location+' · '+info.ids.join(', ')+' ('+info.unit+')')}"`;
+    return `data-axis-members="${info.ids.map(escape).join(' ')}" data-axis-position="${info.position}" data-axis-key="${info.key}" data-axis-unit="${escape(info.unit)}" data-axis-location="${info.location}" tabindex="0" role="group" aria-label="${escape(info.location+' · '+info.ids.join(', ')+' ('+info.unit+')')}"`;
   }
   function layout(plan){
     // Reserve independent columns based on actual label lengths, including units.
     const widths={};
     plan.axes.forEach(a=>{
       const info=axisInfo(a,plan);
-      const texts=[info.key+' · '+info.unit,info.short,...a.ticks.map(v=>fmt(v,a.step))];
-      const longest=Math.max(...texts.map(t=>Array.from(String(t)).reduce((w,c)=>w+(/[^\x00-\x7f]/.test(c)?11:7.4),0)));
-      widths[a.position]=Math.max(52,Math.ceil(longest+22));
+      const headingWidth=info.shared?40+a.members.length*9:textWidth(info.short,7,11);
+      const tickWidths=a.ticks.map(v=>textWidth(fmt(v,a.step))+(info.unit?2+textWidth(info.unit,6,10):0));
+      widths[a.position]=Math.max(52,Math.ceil(Math.max(headingWidth,...tickWidths)+22));
     });
     return {widths,left:12+(widths['inner-left']||0)+(widths['outer-left']||0),right:Math.max(34,12+(widths['inner-right']||0)+(widths['outer-right']||0))};
   }
@@ -141,13 +146,13 @@
         const yy=top+ph-(t*a.displayFactor-a.range[0])/(a.range[1]-a.range[0])*ph;
         const zero=t===0;
         if(loc==='inner-left')grid+=`<line x1="${left}" y1="${yy}" x2="${left+pw}" y2="${yy}" stroke="${zero?'#9babc3':'#e6ecf5'}" ${zero?'stroke-dasharray="4 4"':''}/>`;
-        labels+=`<text data-axis-tick="${t}" x="${xx}" y="${yy+4}" text-anchor="${anchor}" fill="${color}" font-size="12" font-weight="${zero?'700':'400'}">${fmt(t,a.step)}</text>`;
+        labels+=`<text data-axis-tick="${t}" x="${xx}" y="${yy+4}" text-anchor="${anchor}" fill="${color}" font-size="12" font-weight="${zero?'700':'400'}">${tickLabel(t,a.step,unit(a,plan))}</text>`;
       });
       labels+='</g>';
     });
     return grid+labels;
   }
-  const API=Object.freeze({version:'V4.30.7.6.1',plan,niceScale,maxObservationGap,fmt,layout,axisMarkup,axisInfo,axisHeader,axisAttrs});
+  const API=Object.freeze({version:'V4.30.7.6.2',plan,niceScale,maxObservationGap,fmt,tickLabel,layout,axisMarkup,axisInfo,axisHeader,axisAttrs});
   root.MarketLensSmartAxes=API;
   // The base inline script renders before external assets load; refresh when ready.
   if(typeof renderCompare==='function'){

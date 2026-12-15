@@ -34,11 +34,22 @@ test('axis keys match physical slots and shared membership',()=>{
 });
 test('shared header has neutral text and each member color',()=>{
  const p=planner(['r','other','r']);const a=p.axes[p.axisOf[0]],colors=['#1766df','#b56800','#087e67'];
- const m=A.axisHeader(a,p,80,48,'end',colors);assert.match(m,/공통 2개/);assert.match(m,/#475569/);assert.match(m,/data-axis-swatch="a"[^>]*fill="#1766df"/);assert.match(m,/data-axis-swatch="c"[^>]*fill="#087e67"/);assert.doesNotMatch(m,/data-axis-swatch="b"/);
+ const m=A.axisHeader(a,p,80,48,'end',colors);assert.match(m,/공통축/);assert.match(m,/#475569/);assert.match(m,/data-axis-swatch="a"[^>]*fill="#1766df"/);assert.match(m,/data-axis-swatch="c"[^>]*fill="#087e67"/);assert.doesNotMatch(m,/data-axis-swatch="b"/);
 });
-test('independent axis header and swatch match line color',()=>{
- const p=planner(['r','other']);const a=p.axes[p.axisOf[1]];const m=A.axisHeader(a,p,80,48,'start',['#1766df','#b56800']);assert.equal((m.match(/#b56800/g)||[]).length,3);assert.match(A.axisAttrs(a,p),/data-axis-key=/);
+test('independent axis abbreviation matches line color without swatch',()=>{
+ const p=planner(['r','other']);const a=p.axes[p.axisOf[1]];const m=A.axisHeader(a,p,80,48,'start',['#1766df','#b56800']);assert.equal((m.match(/#b56800/g)||[]).length,1);assert.doesNotMatch(m,/<rect|<circle|data-axis-swatch/);assert.match(m,/>b<\/text>/);assert.match(A.axisAttrs(a,p),/data-axis-key=/);
 });
 test('percent axis uses percent even for currency pair',()=>{
  const p={ids:['USDKRW'],percent:true},a={members:[0],unit:'%',position:'inner-left',label:'A',colorIndex:0};assert.equal(A.axisInfo(a,p).unit,'%');
 });
+
+// V4.30.7.6.2: simplify visible labels without changing the planner.
+test('tick value and small adjacent unit rendered separately',()=>{
+ for(const u of ['%','pt','억원','원/USD','USD/주']){const m=A.tickLabel(1350,.5,u);assert.match(m,/<tspan data-axis-value="true">1,350<\/tspan>/);assert.ok(m.endsWith(`<tspan data-axis-unit-label="true" dx="2" font-size="9">${u}</tspan>`));}
+ assert.match(A.tickLabel(0,.25,'%'),/>0<\/tspan>/);assert.doesNotMatch(A.tickLabel(1,1,''),/data-axis-unit-label/);
+});
+test('axis heading contains only abbreviation, no visible key or unit',()=>{
+ const p={ids:['KR_SEMI']},a={members:[0],unit:'%',position:'inner-left',label:'A',colorIndex:0};const h=A.axisHeader(a,p,80,34,'end',['#087e67']);assert.match(h,/data-axis-heading="true"[^>]*>KR_SEMI<\/text>/);assert.equal((h.match(/<text /g)||[]).length,1);assert.doesNotMatch(h,/<rect|<circle|>A ·/);
+});
+test('shared heading uses dots only, no bars or visible A-D',()=>{const p=planner(['r','r','r','r']);const h=A.axisHeader(p.axes[0],p,80,34,'end',['a','b','c','d']);assert.equal((h.match(/<circle /g)||[]).length,4);assert.doesNotMatch(h,/<rect|>A ·/);assert.match(h,/>공통축<\/text>/);});
+test('layout reserves room for longer displayed units and abbreviation',()=>{const a={members:[0],unit:'억원',position:'inner-left',label:'A',colorIndex:0,ticks:[123456789,123456790],step:1};const p={ids:['LONG_METRIC_NAME'],axes:[a]};assert.ok(A.layout(p).widths['inner-left']>=115);});
