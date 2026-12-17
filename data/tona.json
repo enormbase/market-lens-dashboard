@@ -5,7 +5,7 @@
   "unit": "%",
   "source": "Bank of Japan Time-Series Data Search",
   "source_url": "https://www.stat-search.boj.or.jp/index_en.html",
-  "as_of": "2026-12-14",
+  "as_of": "2026-12-15",
   "points": [
     {
       "date": "2015-01-05",
@@ -11678,6 +11678,10 @@
     {
       "date": "2026-12-14",
       "value": 1.227
+    },
+    {
+      "date": "2026-12-15",
+      "value": 1.228
     }
   ]
 }
