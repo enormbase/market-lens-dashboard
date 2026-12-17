@@ -9,7 +9,7 @@
     UST3M:'us3m.json',UST2:'us2y.json',UST5:'us5y.json',UST10:'us10y.json',UST30:'us30y.json',
     KTB2:'curve_kr.json',KTB3:'curve_kr.json',KTB5:'curve_kr.json',KTB10:'curve_kr.json',KTB30:'curve_kr.json',
     JGB2:'curve_jp.json',JGB5:'curve_jp.json',JGB10:'curve_jp.json',JGB30:'curve_jp.json',
-    PBOC_ON:'pboc_overnight.json', LPR1:'lpr_cn.json', LPR5:'lpr_cn.json', CGB10:'cgb10_chinabond.json'
+    PBOC_ON:'pboc_overnight.json', PBOC:'pboc_7day.json', LPR1:'lpr_cn.json', LPR5:'lpr_cn.json', CGB10:'cgb10_chinabond.json'
   };
   let snapshot=null;
   let fomcExpiryTimer=null;

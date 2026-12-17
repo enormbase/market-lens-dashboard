@@ -32,7 +32,7 @@ async function loadPBOCOvernight(){
     d.unit='%';d.digits=2;d.kind='rate';d.freq='일';d.real=true;
     d.asOf=last;d.compareRequiresOfficial=true;
     d.pbocOfficialAnnouncementUrl=doc.latest_source_url;
-    d.about="중국 인민은행이 금융기관에 하루 동안 자금을 빌려줄 때 적용하는 금리로, 2026년 11월 2일부터 중국의 핵심 정책금리(사실상 기준금리)입니다. 시중금리와 대출금리의 방향에 영향을 미칩니다.";
+    d.about="중국 인민은행이 직접 금리를 결정하는 방식으로, 우리가 일반적으로 생각하는 중앙은행의 기준금리 역할을 수행합니다. 중앙은행이 자금의 가격(금리)을 정하고 금융기관의 자금 수요에 따라 유동성을 공급합니다. 2026년 11월 2일부터 기존 7일물 역레포를 대신하여 중국의 주요 정책금리로 활용되고 있습니다.";
     updateOfficialCoverageBanner();renderHome();renderSectors();renderCompare();
     window.MarketLensHomeOfficial?.refresh?.();
     if(document.getElementById('detail-cover')?.classList.contains('open')&&detailId==='PBOC_ON')openDetail('PBOC_ON');

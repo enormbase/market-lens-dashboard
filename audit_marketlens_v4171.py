@@ -1007,6 +1007,7 @@ STRICT_IDENTITIES = {'boj_decision.json': {'series': 'BOJ_MEETING', 'country': '
                  'unit': 'percent_per_annum',
                  'instrument': 'China Loan Prime Rate (LPR), 1Y and over-5Y',
                  'cfets_reference_url': 'https://www.chinamoney.com.cn/chinese/bklpr/'},
+ 'pboc_7day.json': {'series': 'PBOC', 'country': 'CN', 'unit': 'percent_per_annum', 'instrument': 'PBOC_7day_reverse_repo_historical_rate'},
  'pboc_documents.json': {'series': 'PBOC_DOCUMENTS', 'country': 'CN'},
  'pboc_overnight.json': {'series': 'PBOC_ON',
                          'country': 'CN',
@@ -1184,7 +1185,10 @@ def strict_file(data,out,folder):
     if not isinstance(data,dict):raise ValueError('top-level object required')
     for k,v in STRICT_IDENTITIES[n].items():
         if data.get(k)!=v:raise ValueError(f'identity/source/schema mismatch: {k}')
-    if n in RATE_LIMITS:
+    if n=='pboc_7day.json':
+        from update_pboc_7day import validate
+        validate(data,today)
+    elif n in RATE_LIMITS:
         dates=strict_rows(data['points'],today,{'value':RATE_LIMITS[n]},positive=n in ('pboc_overnight.json','cgb10_chinabond.json'))
         if data['as_of']!=str(dates[-1]):raise ValueError('as_of differs from last observation')
         if 'start_date' in data and data['start_date']!=str(dates[0]):raise ValueError('start_date mismatch')
@@ -1244,6 +1248,9 @@ def check_prior(data,old,out):
             raise ValueError('pending meeting regressed')
         if pending and not new_pending and after['date']<pending['date']:
             raise ValueError('pending announcement lost without verification')
+    if n=='pboc_7day.json':
+        from update_pboc_7day import preserve
+        preserve(old,data)
     if n=='pboc_documents.json':
         for k in ('latest_report','latest_meeting'):
             if (data[k]['year'],data[k]['quarter'])<(old[k]['year'],old[k]['quarter']):raise ValueError('PBOC document quarter regressed')
@@ -1296,6 +1303,11 @@ def _check_file(path, today, max_age, baseline=None):
         out['errors'].append('V4.30.7.5: '+str(exc)[:220]);return out
     if name in CURVE_NAMES:
         check_curve(data, out, max_age)
+    elif name == 'pboc_7day.json':
+        out['notes'].append(f"Historical rate {data['start_date']} ~ {data['as_of']}, {len(data['points'])} actual observations; no post-reform rate stitching")
+        checked=strict_day(data['latest_checked_notice']['publication_date'])
+        out['notes'].append(f'Latest verified OMO notice {checked}; not a new 7-day rate')
+        if (today-checked).days>7:out['warnings'].append('PBOC official notice head needs recheck')
     elif name == "pboc_documents.json":
         check_pboc_documents(data, out)
     elif name == "fed_target.json":

@@ -55,7 +55,7 @@
     { country:'🇯🇵 일본', list:[['BOJ','BOJ 정책금리'],['TONA','TONA'],['JGB10','국채 10년']] },
     { country:'🇦🇺 호주', list:[['RBA','RBA 기준금리']] },
     { country:'🇪🇺 유로존', list:[['ECB','ECB 예금금리'],['ESTR','€STR(무담보 익일물)'],['BUND10','독일 국채 10년']] },
-    { country:'🇨🇳 중국', list:[['PBOC_ON','PBOC 익일물 역레포'],['LPR1','LPR 1년'],['LPR5','LPR 5년 이상'],['CGB10','국채 10년']] }
+    { country:'🇨🇳 중국', list:[['PBOC_ON','PBOC 익일물 역레포 (현행 정책금리)'],['LPR1','LPR 1년'],['LPR5','LPR 5년 이상'],['CGB10','국채 10년']] }
   ];
   const shortcuts = [
     ['curve','KR','한국 수익률곡선'],

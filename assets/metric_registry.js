@@ -264,7 +264,7 @@
     "reviewNote": "개별 주식 1주당 달러 가격. 시연값이며 투자 판단용 실데이터 아님"
   }
 });
-  const INTEREST_IDS=new Set('BOK FED BOJ RBA SOFR EFFR TONA TONAR CALL_KR CD91 UST3M UST2 UST5 UST10 UST30 KTB2 KTB3 KTB5 KTB10 KTB30 JGB2 JGB5 JGB10 JGB30 PBOC LPR1 LPR5 ECB BUND2 BUND10 DR007 CGB1 CGB10'.split(' '));
+  const INTEREST_IDS=new Set('BOK FED BOJ RBA SOFR EFFR TONA TONAR CALL_KR CD91 UST3M UST2 UST5 UST10 UST30 KTB2 KTB3 KTB5 KTB10 KTB30 JGB2 JGB5 JGB10 JGB30 PBOC PBOC_ON LPR1 LPR5 ECB BUND2 BUND10 DR007 CGB1 CGB10'.split(' '));
   const UNEMP_IDS=new Set('KR_UNEMP US_UNEMP CN_UNEMP JP_UNEMP EA_UNEMP'.split(' '));
   const EMP_RATE_IDS=new Set('KR_EMP_RATE'.split(' '));
   const INFLATION_IDS=new Set('KR_CPI KR_CORE KR_PPI KR_IMPORT US_CPI US_CORE US_PCE US_CORE_PCE CN_CPI CN_CORE CN_PPI JP_CPI JP_CORE EA_HICP EA_CORE'.split(' '));
@@ -277,7 +277,7 @@
   const CLAIMS_IDS=new Set('US_CLAIMS'.split(' '));
   const SOURCE={
     FED:'FRED/Fed',BOK:'BOK ECOS',BOJ:'BIS (BOJ reported)',RBA:'Reserve Bank of Australia',ECB:'ECB Data Portal',ESTR:'ECB Data Portal',BUND10:'Deutsche Bundesbank',
-    SOFR:'New York Fed',EFFR:'New York Fed',TONA:'Bank of Japan',
+    SOFR:'New York Fed',EFFR:'New York Fed',TONA:'Bank of Japan',PBOC:'PBOC 공식 공고 (과거 7일물)',PBOC_ON:'PBOC 공식 공고 (현행 익일물)',
     CD91:'BOK ECOS',CALL_KR:'BOK ECOS',
     UST3M:'Fed H.15/FRED',UST2:'Fed H.15/FRED',UST5:'Fed H.15/FRED',
     UST10:'Fed H.15/FRED',UST30:'Fed H.15/FRED',

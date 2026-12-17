@@ -259,6 +259,13 @@ jobs:
       - name: Warn if PBOC overnight collection fails
         if: ${{ steps.pboc_overnight.outcome == 'failure' }}
         run: echo '::warning title=PBOC overnight unavailable::Keep prior verified Chinese policy data; no synthetic fallback.'
+      - name: Verify PBOC historical 7-day reverse-repo archive and new official notices
+        id: pboc_7day
+        continue-on-error: true
+        run: python3 update_pboc_7day.py --apply
+      - name: Warn if PBOC 7-day notice verification fails
+        if: ${{ steps.pboc_7day.outcome == 'failure' }}
+        run: echo '::warning title=PBOC historical 7-day notice check failed::Preserve verified historical rates; no synthetic or post-reform rate stitching.'
       # ML_V4306_PBOC_DOCUMENTS: independent quarterly communications.
       - name: Fetch PBOC official quarterly policy communications
         id: pboc_documents
@@ -395,7 +402,7 @@ jobs:
           if [ -f data/estr.json ]; then git add data/estr.json; fi
           if [ -f data/bund10.json ]; then git add data/bund10.json; fi
           if [ -f data/pboc_overnight.json ]; then git add data/pboc_overnight.json; fi
-          git add -- data/pboc_documents.json
+          git add -- data/pboc_documents.json data/pboc_7day.json
           if [ -f data/lpr_cn.json ]; then git add data/lpr_cn.json; fi
           if [ -f data/cgb10_chinabond.json ]; then git add data/cgb10_chinabond.json; fi
           if [ -f data/rba_decision.json ]; then git add data/rba_decision.json; fi
@@ -432,6 +439,7 @@ jobs:
           if [ -f data/estr.json ]; then cp data/estr.json _site/data/; fi
           if [ -f data/bund10.json ]; then cp data/bund10.json _site/data/; fi
           if [ -f data/pboc_overnight.json ]; then cp data/pboc_overnight.json _site/data/; fi
+          cp data/pboc_7day.json _site/data/ && test -s _site/data/pboc_7day.json && python3 -m json.tool _site/data/pboc_7day.json > /dev/null
           cp data/pboc_documents.json _site/data/ && test -s _site/data/pboc_documents.json && python3 -m json.tool _site/data/pboc_documents.json > /dev/null
           cp data/lpr_cn.json _site/data/ && test -s _site/data/lpr_cn.json && python3 -m json.tool _site/data/lpr_cn.json > /dev/null
           cp data/cgb10_chinabond.json _site/data/ && test -s _site/data/cgb10_chinabond.json && python3 -m json.tool _site/data/cgb10_chinabond.json > /dev/null
@@ -457,6 +465,7 @@ jobs:
           cp assets/pboc_overnight_live.js _site/assets/ && test -s _site/assets/pboc_overnight_live.js && grep -q 'assets/pboc_overnight_live.js' _site/index.html && test -s _site/data/pboc_overnight.json
           cp assets/lpr_cn_live.js _site/assets/ && test -s _site/assets/lpr_cn_live.js && grep -Fq 'src="assets/lpr_cn_live.js"' _site/index.html && test -s _site/data/lpr_cn.json
           cp assets/cgb10_chinabond_live.js _site/assets/ && test -s _site/assets/cgb10_chinabond_live.js && grep -Fq 'src="assets/cgb10_chinabond_live.js"' _site/index.html && test -s _site/data/cgb10_chinabond.json
+          cp assets/pboc_7day_live.js _site/assets/ && test -s _site/assets/pboc_7day_live.js && grep -Fq 'src="assets/pboc_7day_live.js"' _site/index.html
           # ML_V4252_PBOC_POLICY_DETAIL
           cp assets/pboc_policy_detail.js _site/assets/ && test -s _site/assets/pboc_policy_detail.js && grep -q 'assets/pboc_policy_detail.js' _site/index.html
           cp assets/rba_policy_live.js _site/assets/ && test -s _site/assets/rba_policy_live.js && grep -q 'assets/rba_policy_live.js' _site/index.html
@@ -494,6 +503,7 @@ jobs:
           ML_SOURCE_BUND: ${{ steps.bund_rate.outcome }}
           ML_SOURCE_RBA_DECISION: ${{ steps.rba_decision.outcome }}
           ML_SOURCE_PBOC: ${{ steps.pboc_overnight.outcome }}
+          ML_SOURCE_PBOC_7DAY: ${{ steps.pboc_7day.outcome }}
           ML_SOURCE_PBOC_DOCUMENTS: ${{ steps.pboc_documents.outcome }}
           ML_SOURCE_LPR: ${{ steps.lpr_cn_rate.outcome }}
           ML_SOURCE_CGB10: ${{ steps.cgb10_chinabond.outcome }}

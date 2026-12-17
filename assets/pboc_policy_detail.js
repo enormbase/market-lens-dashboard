@@ -91,7 +91,7 @@
   };
 
   // Policy-rate mini chart uses the same blue step style as BOK/BOJ.
-  window.pbocSparkSVG = function(rows){
+  window.pbocSparkSVG = function(rows,label='중국 익일물 정책금리 실제 관측값'){
     if(!Array.isArray(rows)||rows.length<2)return '';
     const p=rows.slice(-45),lo=Math.min(...p.map(x=>x.value)),hi=Math.max(...p.map(x=>x.value));
     const pad=(hi-lo)||0.40;
@@ -99,7 +99,7 @@
     const x=i=>2+126*i/Math.max(1,p.length-1);
     let path=`M${x(0).toFixed(2)} ${y(p[0].value).toFixed(2)}`;
     for(let i=1;i<p.length;i++)path+=` H${x(i).toFixed(2)} V${y(p[i].value).toFixed(2)}`;
-    return `<svg viewBox="0 0 130 40" preserveAspectRatio="none" role="img" aria-label="중국 익일물 정책금리 실제 관측값"><path d="${path}" stroke="#1766df" fill="none" stroke-width="2.3" stroke-linejoin="round"/></svg>`;
+    return `<svg viewBox="0 0 130 40" preserveAspectRatio="none" role="img" aria-label="${s(label)}"><path d="${path}" stroke="#1766df" fill="none" stroke-width="2.3" stroke-linejoin="round"/></svg>`;
   };
 
   window.openPbocPolicyDetail = function(d){
@@ -132,7 +132,7 @@
     document.getElementById('detail-drawer').innerHTML=`
       <div class="drawer-top"><span class="drawer-label">${s(d.cat)} / 중국</span><button class="drawer-close" onclick="closeDetail()">×</button></div>
       <h1 class="drawer-title">중국 인민은행 익일물 역레포</h1>
-      <p class="drawer-sub">🇨🇳 중국 · PBOC 공개시장운영 · ${connected?'공식 관측일 '+s(d.asOf):'공식 데이터 연동 대기'}</p>
+      <p class="drawer-sub">🇨🇳 중국 · 현행 주요 정책금리 · 중앙은행 기준금리 역할 · ${connected?'공식 관측일 '+s(d.asOf):'공식 데이터 연동 대기'}</p>
       <div class="detail-price" style="margin-bottom:18px"><strong>${connected?fmt(d.value)+' <span style="font-size:15px;color:#8393aa">%</span>':'공식 자료 확인 중'}</strong></div>
       <div class="fed-policy-events">${events}</div>
       <div class="fed-asof"><span>③ 최신 금리 관측일 (회의일이 아님)</span><b>${connected?s(d.asOf):'확인 중'}</b></div>
@@ -145,6 +145,7 @@
         <div id="ml-pboc-documents">${policyDocs}</div>
       </div>
       <div class="drawer-section"><h3>이 지표는 무엇인가요?</h3><p>${s(d.about)}</p></div>
+      <div class="drawer-section"><h3>이전 정책금리와 비교</h3><p>2026년 11월 2일 이전 주요 정책금리인 7일물 역레포와는 별개의 시계열입니다. <button class="secondary-btn" onclick="openDetail('PBOC')">7일물 역레포 과거 이력 보기</button></p></div>
       <div class="drawer-section"><h3>중국의 정책금리 결정 방식</h3><p>중국은 한국이나 미국과 달리 정해진 금리 결정 일정을 공개하지 않습니다. 인민은행은 경제·금융 상황에 따라 금리를 조정하며, 매 영업일 공개시장운영 공고를 통해 적용 금리를 발표합니다.</p></div>
       <div class="drawer-section"><h3>인상·인하·변화 없음의 의미</h3><p>전 관측일 대비 금리가 오르면 인상, 내리면 인하, 같으면 변화 없음으로 표시합니다. 이는 공식 영업일별 금리의 <b>관측 변화</b>이며 회의의 의결 결과와는 다릅니다. 신규 체계 시행일(2026-11-02) 이전 금리를 이어 붙이거나 결측일 금리를 생성하지 않습니다.</p></div>
       <div class="drawer-section"><h3>공식 데이터 출처</h3><p class="source-note">중국 인민은행 공개시장운영 공고, 실제 영업일별 금리 · 최신 관측 ${connected?s(d.asOf):'미확인'}.
