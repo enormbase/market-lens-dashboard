@@ -2,7 +2,7 @@
 """Market Lens V4.30.7.5 — read-only local JSON quality audit.
 
 Usage: python3 audit_marketlens_v4171.py [--data-dir data] [--max-daily-age 7] [--baseline-dir previous_data]
-Standard-library only. Never accesses network, writes files, or invokes Git.
+Standard-library only. No network or Git. Writes only an explicitly requested report outside data directories.
 Checks stored structure and internal consistency; not official-data authenticity.
 """
 from __future__ import annotations
@@ -15,6 +15,7 @@ import sys
 from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+import marketlens_revision_audit as revisions
 
 KST = timezone(timedelta(hours=9))
 DATE_KEYS = ("date", "observation_date", "observationDate", "time", "timestamp", "TIME", "DATE")
@@ -1175,6 +1176,7 @@ def strict_curve(data,out):
         if common!={r['date'] for r in rows}:raise ValueError('KR curve common dates disagree with independent histories')
         for r in rows:
             if any(not near(r['rates'][t],maps[t][r['date']]) for t in tenors):raise ValueError('KR curve/tenor value mismatch')
+        out['notes'].append(f'KR curve cross-check: {len(common)} common dates, {len(tenors)} independent tenors agree')
         for key in ('history_checked_from','tenor_history_checked_from'):
             if strict_day(data[key])>today:raise ValueError('KR history check date invalid')
 
@@ -1196,6 +1198,8 @@ def strict_file(data,out,folder):
             if data.get('start_date')!=('2026-11-02' if n=='pboc_overnight.json' else '2016-12-01'):raise ValueError('official coverage start mismatch')
         if n=='pboc_overnight.json':
             if not re.fullmatch(r'https://www\.pbc\.gov\.cn/zhengcehuobisi/125207/125213/125431/125475/\d+/index\.html',data['latest_source_url']):raise ValueError('PBOC announcement URL invalid')
+            from update_pboc_overnight import announcement_date
+            if announcement_date(data['latest_source_url'])!=data['as_of']:raise ValueError('PBOC overnight URL date hint disagrees with as_of')
             if (today-dates[-1]).days>7:out['warnings'].append('PBOC overnight announcements need recheck')
         if n in ('bok_rate.json','rba_policy.json','ecb_dfr.json'):check_last_change(data,('value',))
         if n=='rba_policy.json':
@@ -1214,6 +1218,7 @@ def strict_file(data,out,folder):
         if data['as_of']!=str(dates[-1]) or any(not near(strict_num(data[k],0,25),data['points'][-1][k]) for k in ('lower','upper')):raise ValueError('Fed latest metadata mismatch')
         check_last_change(data,('lower','upper'))
         if (today-dates[-1]).days>15:out['warnings'].append('FRED target range observation needs recheck')
+    elif n=='lpr_cn.json':revisions.validate_lpr(data,today)
     elif n in CURVE_NAMES:strict_curve(data,out)
     elif n=='bok_decision.json':strict_bok(data,out,folder)
     elif n=='fomc_decision.json':strict_fomc(data,out,folder)
@@ -1235,7 +1240,10 @@ def history_keys(data,name):
 def check_prior(data,old,out):
     n=out['name']; missing=history_keys(old,n)-history_keys(data,n)
     if missing:raise ValueError(f'previous official observation keys lost: {len(missing)}; example {sorted(missing)[0]}')
-    # Official corrections to existing numeric observations are allowed; never manufacture missing dates.
+    change=revisions.compare(n,old,data)
+    problems=revisions.policy_errors(change)
+    if problems:raise ValueError('; '.join(problems))
+    # Revisions in eligible numeric series are reported; source authenticity remains separate.
     fields={'bok_decision.json':'latest_confirmed','fomc_decision.json':'latest_meeting','ecb_decision.json':'latest_confirmed','boj_decision.json':'latest_confirmed','rba_decision.json':'latest_meeting'}
     if n in fields:
         k=fields[n]; before,after=old[k],data[k]
@@ -1270,6 +1278,10 @@ def check_us_curve_group(folder,results):
                 if r['date'] not in values or abs(values[r['date']]-r['rates'][t])>1e-6:
                     msg=f'US curve and {n} disagree at {r["date"]}'
                     by_name['curve_us.json']['errors'].append(msg);by_name[n]['errors'].append(msg);break
+            else:
+                by_name[n]['notes'].append(f'US curve cross-check: {len(rows)} common dates agree; independent latest {max(values)}')
+        if not by_name['curve_us.json']['errors']:
+            by_name['curve_us.json']['notes'].append(f'US cross-check: {len(rows)} common dates, 5 individual tenors agree; other curve tenors not independently stored')
     except (ValueError,TypeError,KeyError,OSError,AttributeError) as exc:
         by_name['curve_us.json']['errors'].append('US curve cross-check: '+str(exc)[:120])
 
@@ -1351,6 +1363,8 @@ def main():
     p.add_argument("--data-dir", default="data", help="Path to JSON data directory (default ./data)")
     p.add_argument("--max-daily-age", default=7, type=int, help="Days before advising stale daily/curve data (default 7)")
     p.add_argument("--baseline-dir", help="Previous verified data directory for history preservation checks")
+    p.add_argument('--revision-report', type=Path, help='Optional candidate difference report outside data directory')
+    p.add_argument('--require-collector-evidence', action='store_true', help='Require successful collector for changed numeric observations (CI)')
     args = p.parse_args()
     baseline = Path(args.baseline_dir).resolve() if args.baseline_dir else None
     if baseline is not None and not baseline.is_dir():
@@ -1359,9 +1373,17 @@ def main():
     if not folder.is_dir():
         print(f"오류: data 폴더를 찾지 못함: {folder}")
         return 2
+    if (args.revision_report or args.require_collector_evidence) and baseline is None:
+        p.error('revision report and collector evidence require --baseline-dir')
+    if args.require_collector_evidence and not args.revision_report:
+        p.error('collector evidence requires --revision-report')
+    if args.revision_report:
+        target=args.revision_report.resolve()
+        if target.is_relative_to(folder) or target.is_relative_to(baseline) or target.exists():
+            p.error('report must be a new file outside data and baseline directories')
     files = sorted(set(folder.rglob("*.json")) | {folder/n for n in STRICT_IDENTITIES})
     today = datetime.now(KST).date()
-    print(f"마켓렌즈 V4.30.7.5 — JSON 전체 구조·값 검사 (읽기 전용)")
+    print(f"마켓렌즈 V4.32.2 — JSON 전체 구조·값 검사")
     print(f"검사일(KST): {today} | {folder} | {len(files)}개 JSON")
     print("-" * 84)
     results = []
@@ -1370,6 +1392,10 @@ def main():
         if path.parent!=folder:r['errors'].append('Unexpected nested JSON')
         results.append(r)
     check_us_curve_group(folder,results)
+    if baseline is not None:
+        report=revisions.report_for(folder,baseline,results,args.require_collector_evidence)
+        if args.revision_report:
+            with target.open('x',encoding='utf-8') as f:json.dump(report,f,ensure_ascii=False,indent=2,allow_nan=False)
     for path,r in zip(files,results):
         status = "오류" if r["errors"] else "주의" if r["warnings"] else "미검사" if not r["covered"] else "확인"
         print(f"[{status}] {path.relative_to(folder)}")
@@ -1384,7 +1410,8 @@ def main():
     skipped = sum(not r["covered"] for r in results)
     print("-" * 84)
     print(f"요약: 전체 {len(files)}개 | 오류 {errors}개 | 주의 {warnings}개 | 상세 미검사 {skipped}개")
-    print("파일·API·Git·GitHub는 수정하거나 호출하지 않았습니다. 공식 발표의 진위와 최신성 검증은 별도입니다.")
+    print("공식 데이터·API·Git·GitHub는 수정하거나 호출하지 않았습니다. 공식 발표의 진위와 최신성 검증은 별도입니다.")
+    if args.revision_report:print(f"Candidate revision report: {target}")
     return 1 if errors or skipped else 0
 
 

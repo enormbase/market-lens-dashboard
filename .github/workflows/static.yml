@@ -353,13 +353,40 @@ jobs:
               print('New series:', path)
           PY
 
-      - name: Audit collected indicator JSON (V4.30.7.5)
+      - name: Audit collected indicator JSON (V4.32.2)
         id: marketlens_data_audit
         continue-on-error: true
         shell: bash
+        env:
+          ML_SOURCE_US: ${{ steps.treasury_rates.outcome == 'success' && steps.us_curve_consistency.outcome != 'success' && 'failure' || steps.treasury_rates.outcome }}
+          ML_SOURCE_JP: ${{ steps.jp_curve.outcome }}
+          ML_SOURCE_KR: ${{ steps.kr_curve.outcome }}
+          ML_SOURCE_BOK: ${{ steps.bok_rate.outcome }}
+          ML_SOURCE_BOK_DECISION: ${{ steps.bok_decision.outcome }}
+          ML_SOURCE_BOK_CALENDAR: ${{ steps.bok_calendar.outcome }}
+          ML_SOURCE_CD: ${{ steps.cd91_rate.outcome }}
+          ML_SOURCE_CALL: ${{ steps.call_kr_rate.outcome }}
+          ML_SOURCE_FED: ${{ steps.fed_target.outcome }}
+          ML_SOURCE_FOMC: ${{ steps.fomc_decision.outcome }}
+          ML_SOURCE_SOFR: ${{ steps.sofr_rate.outcome }}
+          ML_SOURCE_EFFR: ${{ steps.effr_rate.outcome }}
+          ML_SOURCE_TONA: ${{ steps.tona_rate.outcome }}
+          ML_SOURCE_BOJ: ${{ steps.boj_policy.outcome }}
+          ML_SOURCE_BOJ_DECISION: ${{ steps.boj_decision.outcome }}
+          ML_SOURCE_RBA: ${{ steps.rba_policy.outcome }}
+          ML_SOURCE_ECB: ${{ steps.ecb_dfr.outcome }}
+          ML_SOURCE_ECB_DECISION: ${{ steps.ecb_decision.outcome }}
+          ML_SOURCE_ESTR: ${{ steps.estr_rate.outcome }}
+          ML_SOURCE_BUND: ${{ steps.bund_rate.outcome }}
+          ML_SOURCE_RBA_DECISION: ${{ steps.rba_decision.outcome }}
+          ML_SOURCE_PBOC: ${{ steps.pboc_overnight.outcome }}
+          ML_SOURCE_PBOC_7DAY: ${{ steps.pboc_7day.outcome }}
+          ML_SOURCE_PBOC_DOCUMENTS: ${{ steps.pboc_documents.outcome }}
+          ML_SOURCE_LPR: ${{ steps.lpr_cn_rate.outcome }}
+          ML_SOURCE_CGB10: ${{ steps.cgb10_chinabond.outcome }}
         run: |
           set +e
-          python3 audit_marketlens_v4171.py --data-dir data --baseline-dir "$RUNNER_TEMP/marketlens_prior_data" > "$RUNNER_TEMP/marketlens_audit.log" 2>&1
+          python3 audit_marketlens_v4171.py --data-dir data --baseline-dir "$RUNNER_TEMP/marketlens_prior_data" --revision-report "$RUNNER_TEMP/marketlens_revision_report.json" --require-collector-evidence > "$RUNNER_TEMP/marketlens_audit.log" 2>&1
           audit_rc=$?
           set -e
           cat "$RUNNER_TEMP/marketlens_audit.log"
@@ -384,6 +411,21 @@ jobs:
           # Retain the candidate audit log for refresh badges (all false on rollback).
           python3 audit_marketlens_v4171.py --data-dir data --baseline-dir "$RUNNER_TEMP/marketlens_prior_data" > "$RUNNER_TEMP/marketlens_restored_audit.log" 2>&1 || { cat "$RUNNER_TEMP/marketlens_restored_audit.log"; exit 1; }
           cat "$RUNNER_TEMP/marketlens_restored_audit.log"
+      - name: Upload candidate and restored quality audit evidence
+        if: ${{ always() && steps.marketlens_data_audit.outcome != 'skipped' && steps.marketlens_data_audit.outcome != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: marketlens-quality-audit-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/marketlens_audit.log
+            ${{ runner.temp }}/marketlens_revision_report.json
+            ${{ runner.temp }}/marketlens_restored_audit.log
+          retention-days: 90
+          if-no-files-found: error
+      - name: Record accepted historical observation changes
+        if: ${{ steps.marketlens_data_audit.outcome == 'success' }}
+        run: |
+          python3 marketlens_revision_audit.py --report "$RUNNER_TEMP/marketlens_revision_report.json" --data-dir data --baseline-dir "$RUNNER_TEMP/marketlens_prior_data" --history-dir audit_history/revisions
       - name: Commit updated data, if any
         run: |
           git add data/us3m.json data/us2y.json data/us5y.json data/us10y.json data/us30y.json data/fed_target.json data/fomc_decision.json
@@ -410,6 +452,8 @@ jobs:
           for curve in data/curve_us.json data/curve_jp.json data/curve_kr.json; do
             if [ -f "$curve" ]; then git add "$curve"; fi
           done
+          revision="audit_history/revisions/${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.json"
+          if [ -f "$revision" ]; then git add -- "$revision"; fi
           if git diff --cached --quiet; then
             echo 'No changes to commit.'
           else
