@@ -184,7 +184,7 @@
 
   async function load(){
     try {
-      const response=await fetch('data/ecb_dfr.json?ts='+Date.now(),{cache:'no-store'});
+      const response=await window.mlOfficialFetch('data/ecb_dfr.json?ts='+Date.now(),{cache:'no-store'});
       if(!response.ok)throw Error('ECB official JSON not available (HTTP '+response.status+')');
       const j=await response.json();
       if(j.series!=='ECB_DFR'||j.country!=='EA'||j.frequency!=='policy_effective_dates'||!Array.isArray(j.points)||j.points.length<18)
@@ -211,7 +211,7 @@
       console.info('[Market Lens] ECB Deposit Facility Rate official connected',d.asOf,d.value+'%');
       // Decision failure must not disconnect official DFR, charts or comparison.
       try {
-        const response=await fetch('data/ecb_decision.json?ts='+Date.now(),{cache:'no-store'});
+        const response=await window.mlOfficialFetch('data/ecb_decision.json?ts='+Date.now(),{cache:'no-store'});
         if(!response.ok)throw Error('ECB decision HTTP '+response.status);
         const j=await response.json();
         if(j.series!=='ECB_MEETING'||j.country!=='EA'||j.calendar_url!==calendarSource||!validMeetingShape(j.latest_confirmed)||!validMeetingShape(j.last_change_decision)||!exactDate(j.next_meeting)||j.next_meeting<=j.latest_confirmed.date)throw Error('Invalid ECB decision JSON');

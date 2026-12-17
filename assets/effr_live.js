@@ -4,7 +4,7 @@
   'use strict';
   async function loadOfficialEFFR(){
     try {
-      const response = await fetch('data/effr.json?ts='+Date.now(), {cache:'no-store'});
+      const response = await window.mlOfficialFetch('data/effr.json?ts='+Date.now(), {cache:'no-store'});
       if(!response.ok) throw Error('EFFR official JSON not yet deployed');
       const payload = await response.json();
       if(payload.series!=='EFFR' || !Array.isArray(payload.points) || payload.points.length<500)
@@ -17,6 +17,7 @@
       if(points.length<500 || payload.as_of!==points.at(-1).date ||
          points.some((p,i)=>i>0 && p.date===points[i-1].date))
         throw Error('EFFR observations invalid, duplicate or as_of mismatch');
+      if(points.length!==payload.points.length)throw Error('Official observation loss');
       const last=points.at(-1);
       if(!BY_ID.EFFR){
         add('EFFR','미국 EFFR(실효연방기금금리)','금리·채권·신용시장','US',

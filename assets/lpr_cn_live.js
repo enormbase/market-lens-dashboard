@@ -86,7 +86,7 @@ window.openChinaLprDetail=d=>{
 };
 async function loadChinaLpr(){
   try{
-    const response=await fetch('data/lpr_cn.json?ts='+Date.now(),{cache:'no-store'});
+    const response=await window.mlOfficialFetch('data/lpr_cn.json?ts='+Date.now(),{cache:'no-store'});
     if(!response.ok)throw Error('LPR JSON HTTP '+response.status);
     const doc=await response.json();
     if(doc.series!=='LPR_CN'||doc.country!=='CN'||doc.unit!=='percent_per_annum'||

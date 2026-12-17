@@ -29,7 +29,7 @@
 
   async function loadChinaBond10Y(){
     try{
-      const response=await fetch('data/cgb10_chinabond.json?ts='+Date.now(),{cache:'no-store'});
+      const response=await window.mlOfficialFetch('data/cgb10_chinabond.json?ts='+Date.now(),{cache:'no-store'});
       if(!response.ok)throw Error('ChinaBond JSON HTTP '+response.status);
       const doc=await response.json();
       if(doc.series!=='CGB10_CN'||doc.country!=='CN'||

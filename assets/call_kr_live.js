@@ -4,7 +4,7 @@
   'use strict';
   async function loadOfficialCALL_KR(){
     try {
-      const response = await fetch('data/call_kr.json?ts='+Date.now(),{cache:'no-store'});
+      const response = await window.mlOfficialFetch('data/call_kr.json?ts='+Date.now(),{cache:'no-store'});
       if (!response.ok) throw Error('CALL_KR official file is not available yet');
       const payload = await response.json();
       if (payload.series!=='CALL_KR'||payload.table!=='817Y002'||
@@ -18,6 +18,7 @@
       for(let i=1;i<points.length;i++){
         if(points[i].date===points[i-1].date) throw Error('CALL_KR duplicate observation date');
       }
+      if(points.length!==payload.points.length)throw Error('Official observation loss');
       const last = points.at(-1);
       if(!BY_ID.CALL_KR){
         add('CALL_KR','한국 콜금리(익일물)','금리·채권·신용시장','KR',last.value,'%',2,'rate',

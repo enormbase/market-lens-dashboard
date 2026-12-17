@@ -34,7 +34,7 @@
   function policyDocsHTML(){
     const info=docsStatus?.files?.['pboc_documents.json'];
     const age=(Date.now()-Date.parse(docsStatus?.checked_at_kst||''))/86400000;
-    const ok=!!documents&&docsStatus?.schema===1&&info?.audit_ok===true&&info.collector_outcome==='success'&&age>=-0.01&&age<=3&&exactDay(docsStatus.date_kst)&&[documents.latest_report,documents.latest_meeting].every(x=>dayGap(x.publication_date,todayCN())<=180);
+    const ok=window.mlOfficialSnapshot.verified('pboc_documents.json')&&!!documents&&docsStatus?.schema===1&&info?.audit_ok===true&&info.collector_outcome==='success'&&age>=-0.01&&age<=3&&exactDay(docsStatus.date_kst)&&[documents.latest_report,documents.latest_meeting].every(x=>dayGap(x.publication_date,todayCN())<=180);
     const status=docsLoading?'정책자료 확인 중':ok?'정책자료 최종 갱신 확인 '+docsStatus.date_kst:documents?'저장된 공식 자료 · 최신 발표 재확인 필요':'공식 정책자료 확인 불가';
     const statusHTML=`<span class="ml-checked ml-checked-${ok?'good':'warn'}" style="margin-bottom:10px;white-space:normal"><i aria-hidden="true"></i>${s(status)}</span>`;
     if(!documents)return statusHTML+`<div class="fed-event">${link(MEETING_INDEX,'통화정책위원회 공식 목록')} · ${link(REPORT_INDEX,'통화정책 집행보고서 공식 목록')}</div>`;
@@ -55,7 +55,7 @@
       </div>`;
   }
   async function loadPolicyDocs(){
-    const load=async path=>{const response=await fetch(path+'?ts='+Date.now(),{cache:'no-store'});if(!response.ok)throw Error('HTTP '+response.status);return response.json();};
+    const load=async path=>{const response=await window.mlOfficialFetch(path+'?ts='+Date.now(),{cache:'no-store'});if(!response.ok)throw Error('HTTP '+response.status);return response.json();};
     await Promise.all([
       load('data/pboc_documents.json').then(d=>{if(!validDocuments(d))throw Error('invalid PBOC documents');documents=d;}).catch(e=>console.warn('PBOC documents unavailable:',e)),
       load('data/refresh_status.json').then(d=>{docsStatus=d;}).catch(()=>{})

@@ -90,10 +90,11 @@ class AuditTests(unittest.TestCase):
     def test_35_status_rollback(self):
         log=Path(self.tmp.name)/'log';log.write_text('[확인] bok_rate.json\n[오류] us10y.json\n',encoding='utf-8')
         target=Path(self.tmp.name)/'status.json';env=dict(os.environ,ML_AUDIT_RESULT='failure',ML_SOURCE_BOK='success',ML_SOURCE_US='success')
-        subprocess.run([sys.executable,str(ROOT/'generate_marketlens_check_status.py'),'--audit-log',str(log),'--output',str(target)],env=env,check=True,capture_output=True)
-        files=load(target)['files'];self.assertEqual(set(files),set(a.STRICT_IDENTITIES));self.assertFalse(any(v['audit_ok'] for v in files.values()))
+        restored=Path(self.tmp.name)/'restored';restored.write_text(''.join(f'[확인] {n}\n' for n in status.SOURCE_FOR_FILE),encoding='utf-8')
+        subprocess.run([sys.executable,str(ROOT/'generate_marketlens_check_status.py'),'--audit-log',str(log),'--stored-audit-log',str(restored),'--output',str(target)],env=env,check=True,capture_output=True)
+        files=load(target)['files'];self.assertTrue(all(v['storage_verified'] for v in files.values()));self.assertEqual(set(files),set(a.STRICT_IDENTITIES));self.assertFalse(any(v['audit_ok'] for v in files.values()))
     def test_36_status_success_and_warning(self):
-        log=Path(self.tmp.name)/'log';log.write_text('[확인] bok_rate.json\n[주의] us10y.json\n',encoding='utf-8')
+        log=Path(self.tmp.name)/'log';log.write_text(''.join(f'[{"주의" if n in ("us10y.json","us5y.json") else "확인"}] {n}\n' for n in status.SOURCE_FOR_FILE),encoding='utf-8')
         target=Path(self.tmp.name)/'status.json';env=dict(os.environ,ML_AUDIT_RESULT='success',ML_SOURCE_BOK='success',ML_SOURCE_US='success')
         subprocess.run([sys.executable,str(ROOT/'generate_marketlens_check_status.py'),'--audit-log',str(log),'--output',str(target)],env=env,check=True,capture_output=True)
         files=load(target)['files'];self.assertTrue(files['bok_rate.json']['audit_ok']);self.assertFalse(files['us10y.json']['audit_ok']);self.assertFalse(files['us5y.json']['audit_ok'])

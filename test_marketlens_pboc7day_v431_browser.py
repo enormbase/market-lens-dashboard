@@ -9,8 +9,7 @@ def run(root,screenshots=None):
     html=(root/'index.html').read_text()
     html=re.sub(r'<script src="([^"]+)"></script>',lambda m:'<script>'+(root/m[1]).read_text()+'</script>',html)
     html=re.sub(r'<link[^>]*href="(assets/[^\"]+\.css)"[^>]*>',lambda m:'<style>'+(root/m[1]).read_text()+'</style>',html)
-    data={str(f.relative_to(root)):json.loads(f.read_text()) for f in (root/'data').glob('*.json')}
-    now=datetime.now(timezone(timedelta(hours=9)))
+    from test_marketlens_snapshot_fixture import payload,open_page
     count=0
     def ok(name,v):
         nonlocal count
@@ -19,11 +18,12 @@ def run(root,screenshots=None):
     with sync_playwright() as p:
         b=p.chromium.launch(executable_path=os.getenv('MARKETLENS_CHROMIUM') or shutil.which('chromium'),headless=True,args=['--no-sandbox'])
         def start(case):
-            payload=dict(data);payload['data/refresh_status.json']={'schema':1,'checked_at_kst':now.isoformat(),'date_kst':now.date().isoformat(),'files':{'pboc_7day.json':{'audit_ok':True,'collector_outcome':'failure' if case=='failure' else 'success'},'pboc_overnight.json':{'audit_ok':True,'collector_outcome':'success'}}}
-            if case=='missing':payload.pop('data/pboc_7day.json')
-            if case=='malformed':payload['data/pboc_7day.json']={**data['data/pboc_7day.json'],'as_of':'2026-12-17'}
-            init='<script>const mlFixture='+json.dumps(payload,ensure_ascii=True).replace('</','<\\/')+r''';window.fetch=async function(u){const k=String(u).split('?')[0].replace(/^\.\//,'');return {ok:k in mlFixture,json:async()=>structuredClone(mlFixture[k])};};</script>'''
-            page=b.new_page(viewport={'width':1440,'height':1000});errors=[];page.on('pageerror',lambda e:errors.append(str(e)));page.route('**/*',lambda route:route.abort());page.set_content(html.replace('<head>','<head>'+init,1),wait_until='load');page.wait_for_function('BY_ID.PBOC_ON.real&&BY_ID.UST10.real');page.wait_for_timeout(200)
+            files=payload(root,{'pboc_7day.json':(True,'failure' if case=='failure' else 'success'),'pboc_overnight.json':(True,'success')})
+            if case=='missing':files.pop('data/pboc_7day.json')
+            if case=='malformed':
+                d=json.loads(files['data/pboc_7day.json']);d['as_of']='2026-12-17';files['data/pboc_7day.json']=json.dumps(d).encode()
+            page=b.new_page(viewport={'width':1440,'height':1000});errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
+            open_page(page,html,files);page.wait_for_function('BY_ID.PBOC_ON.real&&BY_ID.UST10.real');page.wait_for_timeout(300)
             return page,errors
         page,errors=start('success');ev=page.evaluate
         ok('one shared registry entry, real 2137 points',ev("D.filter(x=>x.id==='PBOC').length===1&&BY_ID.PBOC.real&&BY_ID.PBOC.series.length===2137&&BY_ID.PBOC.value===1.4&&mlCompareEligible(BY_ID.PBOC)"))

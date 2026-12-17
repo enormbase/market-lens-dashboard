@@ -41,13 +41,13 @@
    const stamp=Date.parse(status?.checked_at_kst||'');
    const age=(Date.now()-stamp)/86400000;
    const st=status?.files?.['bok_calendar.json'];
-   const verified=!!(value&&status?.schema===1&&status.date_kst===value.checked&&Number.isFinite(age)&&age>=0&&age<=3&&st?.audit_ok===true&&st.collector_outcome==='success');
+   const verified=!!(window.mlOfficialSnapshot.verified('bok_calendar.json')&&value&&status?.schema===1&&status.date_kst===value.checked&&Number.isFinite(age)&&age>=0&&age<=3&&st?.audit_ok===true&&st.collector_outcome==='success');
    const note=verified?'공식 일정 확인 '+value.checked:'저장된 공식 일정 · 갱신 확인 필요';
    if(!next)return `<p class="fed-event-desc">다음 회의 일정 확인 중</p><a class="fed-event-link" target="_blank" rel="noopener noreferrer" href="${calendarSource}">한국은행 공식 일정 ↗</a>`;
    return `<p class="fed-event-desc">다음 회의 예정일: <b>${safe(next.date)}</b> (한국시간) · ${safe(note)}</p><a class="fed-event-link" target="_blank" rel="noopener noreferrer" href="${safe(next.url)}">한국은행 공식 일정 ↗</a>`;
  }
  async function loadCalendar(){
-   const read=async path=>{const r=await fetch(path+'?ts='+Date.now(),{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);return r.json();};
+   const read=async path=>{const r=await window.mlOfficialFetch(path+'?ts='+Date.now(),{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);return r.json();};
    const results=await Promise.allSettled([read('data/bok_calendar.json'),read('data/refresh_status.json')]);
    if(results[0].status==='fulfilled')bokCalendar=results[0].value;
    if(results[1].status==='fulfilled')bokCalendarStatus=results[1].value;
@@ -194,7 +194,7 @@
    if(!d)return;
    d.bokPolicy={connected:false};
    try{
-     const resp=await fetch('data/bok_rate.json?ts='+Date.now(),{cache:'no-store'});
+     const resp=await window.mlOfficialFetch('data/bok_rate.json?ts='+Date.now(),{cache:'no-store'});
      if(!resp.ok)throw Error('ECOS 정책금리 JSON HTTP '+resp.status);
      const data=await resp.json();
      if(data.series!=='BOK'||data.country!=='KR'||!Array.isArray(data.points)||data.points.length<12)
@@ -216,7 +216,7 @@
      d.value=points.at(-1).value;d.series=points;d.real=true;d.freq='일';d.asOf=data.as_of;
      d.bokPolicy={connected:true,asOf:data.as_of,lastChange:last||null,points};
      try{
-       const mr=await fetch('data/bok_decision.json?ts='+Date.now(),{cache:'no-store'});
+       const mr=await window.mlOfficialFetch('data/bok_decision.json?ts='+Date.now(),{cache:'no-store'});
        if(mr.ok){const m=await mr.json();if(m.series==='BOK_MEETING'&&m.latest_confirmed){
           bokDecision=m;bokConfirmedMeeting=m.latest_confirmed;}
        if(validOfficialMeeting(bokConfirmedMeeting,d.value))d.bokMeetingStatus=bokConfirmedMeeting.action;}

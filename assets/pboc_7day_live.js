@@ -40,7 +40,7 @@ window.openPboc7dayDetail=function(d){
   else document.getElementById('detail-plot').innerHTML='<div class="empty">실제 공식 시계열 연결 전에는 가상 차트를 표시하지 않습니다.</div>';
 };
 async function load(){
- try{const response=await fetch('data/pboc_7day.json?ts='+Date.now(),{cache:'no-store'});if(!response.ok)throw Error('HTTP '+response.status);const doc=validate(await response.json()),d=BY_ID[ID];
+ try{const response=await window.mlOfficialFetch('data/pboc_7day.json?ts='+Date.now(),{cache:'no-store'});if(!response.ok)throw Error('HTTP '+response.status);const doc=validate(await response.json()),d=BY_ID[ID];
  Object.assign(d,{series:doc.points,value:doc.points.at(-1).value,real:true,asOf:doc.as_of,pboc7day:doc,compareRequiresOfficial:true});
  updateOfficialCoverageBanner();renderHome();renderSectors();renderCompare();window.MarketLensHomeOfficial?.refresh?.();
  if(document.getElementById('detail-cover')?.classList.contains('open')&&detailId===ID)openDetail(ID);

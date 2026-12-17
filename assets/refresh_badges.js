@@ -12,6 +12,20 @@
     PBOC_ON:'pboc_overnight.json', PBOC:'pboc_7day.json', LPR1:'lpr_cn.json', LPR5:'lpr_cn.json', CGB10:'cgb10_chinabond.json'
   };
   let snapshot=null;
+  const NOTICE='최신 데이터는 현재 확인 중이며, 기존 공식 데이터와 과거 시계열은 정상적으로 이용할 수 있습니다.';
+  const api=()=>window.mlOfficialSnapshot;
+  function dataIssue(d){if(!d?.real)return null;const file=sourceFile(d);if(!file)return null;const a=api(),info=snapshot?.files?.[file];
+    if(a.retained(file)){const failure=a.failure(file)||'';return /^HTTP |Failed to fetch|NetworkError|Load failed|AbortError/i.test(failure)?'최신 자료 로드 실패':failure==='Older deployment snapshot'?'최신 데이터 갱신 확인 필요':'신규 자료 검증 실패';}
+    if(!a.verified(file))return null;
+    if(info?.collector_outcome==='failure')return '자료 수집 실패';
+    if(info?.audit_ok===false)return '자료 검증 필요';
+    if(info?.collector_outcome!=='success')return '최신 데이터 갱신 확인 필요';
+    if(ageDays(snapshot.checked_at_kst)>3||ageDays(snapshot.checked_at_kst)<-0.1)return '최신 데이터 갱신 확인 필요';
+    return null;
+  }
+  function lastSuccess(file){const stamp=api().record(file)?.lastSuccess;if(!stamp||!Number.isFinite(Date.parse(stamp)))return '';return '마지막 정상 갱신 확인 '+stamp.slice(0,10);}
+  function issueMarkup(d){const label=dataIssue(d);if(!label)return '';const last=lastSuccess(sourceFile(d));return `<span class="ml-data-issue" style="display:block;white-space:normal;font-size:11px;color:#92621a;line-height:1.5">${last?'<span style="display:block;color:#65748a">'+last+'</span>':''}<span class="ml-checked ml-checked-${label==='자료 수집 실패'?'bad':'warn'}"><i aria-hidden="true"></i>${label}</span><span style="display:block">${NOTICE}</span></span>`;}
+  window.mlOfficialDataNotice=issueMarkup;
   let fomcExpiryTimer=null;
   let fomcExpiryKey=null;
   let bokExpiryTimer=null;
@@ -89,6 +103,7 @@
   }
 
   function sourceFile(d){
+    if(d.officialFile)return d.officialFile;
     if(FILES[d.id])return FILES[d.id];
     if(/장단기\s*금리차|수익률곡선/.test(d.name||'')){
       return {US:'curve_us.json',KR:'curve_kr.json',JP:'curve_jp.json'}[d.region]||null;
@@ -102,12 +117,13 @@
   // ML_V43051_FOMC_PENDING: ordinary delay is not a fully verified meeting.
   window.mlRefreshBadge=function(d){
     const pending=d?.id==='FED'&&typeof validPendingFomc==='function'?validPendingFomc():d?.id==='ECB'?window.validPendingEcbMeeting?.():d?.id==='BOJ'?window.validPendingBojMeeting?.():d?.id==='BOK'?window.validPendingBokMeeting?.():d?.id==='RBA'?window.validPendingRbaMeeting?.():null;
+    const issue=issueMarkup(d);if(issue)return issue;
     if(pending&&(!snapshot||!snapshot.files))return '<span class="ml-checked ml-checked-warn"><i aria-hidden="true"></i>'+(d.id==='FED'?'신규 금리 데이터 반영 대기 중':'저장된 공식 결정 · 재확인 중')+'</span>';
     if(!d||!d.real||!snapshot||!snapshot.files)return '';
     const file=sourceFile(d);
     const info=file&&snapshot.files[file];
     if(!info)return ''; // No unsupported claim for demo or unrecognized official series.
-    const ok=info.audit_ok===true && info.collector_outcome==='success';
+    const ok=window.mlOfficialSnapshot.verified(file)&&info.audit_ok===true && info.collector_outcome==='success';
     const elapsed=ageDays(snapshot.checked_at_kst);
     const recent=elapsed>=-0.1 && elapsed<=3;
     // ML_V43072: all meeting-based policy rates require independent
@@ -116,7 +132,7 @@
     const meetingFile={BOK:'bok_decision.json',FED:'fomc_decision.json',
       BOJ:'boj_decision.json',ECB:'ecb_decision.json',RBA:'rba_decision.json'}[d.id];
     const meetingStatus=meetingFile&&snapshot.files[meetingFile];
-    const meetingVerified=meetingStatus?.audit_ok===true && meetingStatus.collector_outcome==='success';
+    const meetingVerified=!!meetingFile&&window.mlOfficialSnapshot.verified(meetingFile)&&meetingStatus?.audit_ok===true && meetingStatus.collector_outcome==='success';
     let meeting=null;
     if(meetingFile&&ok&&recent&&meetingVerified&&!pending){
       try{
@@ -210,12 +226,18 @@
     const title=healthy?'자동수집 단계 정상 종료 및 저장된 JSON 품질 검사 통과. 실제 신규 관측치 발표나 원천 서버 직접 수신 여부를 보증하지 않습니다.':'자동수집 단계 실패·지연 또는 저장 JSON 검사 미완료. 이전 값이 유지될 수 있습니다.';
     return `<span class="ml-checked ml-checked-${type}" title="${title}"><i aria-hidden="true"></i>${label}</span>`;
   };
-  fetch('data/refresh_status.json?mlrefresh='+Date.now(),{cache:'no-store'})
+  // All detail variants pass through the common public entry point (including zoom rerenders).
+  const previousOpen=window.openDetail;
+  if(typeof previousOpen==='function')window.openDetail=function(id){const result=previousOpen.apply(this,arguments);const d=BY_ID[id],drawer=document.getElementById('detail-drawer');const notice=issueMarkup(d);if(drawer&&notice&&!drawer.querySelector('.ml-data-issue')){const anchor=drawer.querySelector('.drawer-title');if(anchor)anchor.insertAdjacentHTML('afterend',notice);}return result;};
+  window.mlOfficialFetch('data/refresh_status.json?mlrefresh='+Date.now(),{cache:'no-store'})
     .then(r=>{if(!r.ok)throw new Error('freshness status absent');return r.json();})
     .then(data=>{
       if(data&&data.schema===1&&data.files&&typeof data.checked_at_kst==='string'){
         snapshot=data;
         if(typeof renderSectors==='function')renderSectors();
+        if(typeof renderHome==='function')renderHome();
+        if(typeof renderCompare==='function')renderCompare();
+        window.MarketLensHomeOfficial?.refresh?.();
       }
     })
     .catch(()=>{/* No green dot when the status manifest is absent/unverified. */});

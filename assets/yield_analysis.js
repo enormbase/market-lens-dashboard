@@ -37,13 +37,14 @@ function miniSVG(data){
  return `<svg viewBox="0 0 98 32" aria-hidden="true"><path d="${d}" fill="none" stroke="#286cb8" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg>`;
 }
 function mlListDay(v){const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(String(v||''));if(!m)return String(v||'');const day=Number(m[2])+'월 '+Number(m[3])+'일';return Number(m[1])===new Date().getFullYear()?day:Number(m[1])+'년 '+day;}
+function analysisNotice(type,key){const files=type==='spread'?['us10y.json',key==='2Y'?'us2y.json':'us3m.json']:['curve_'+key.toLowerCase()+'.json'];return files.map(officialFile=>window.mlOfficialDataNotice?.({real:true,officialFile})||'').find(Boolean)||'';}
 function analysisItem(type,key){
  const spread=type==='spread',names={spread:{'2Y':'미국 국채 10년−2년','3M':'미국 국채 10년−3개월'},curve:{US:'미국 국채 수익률곡선',KR:'한국 국채 수익률곡선',JP:'일본 국채 수익률곡선'}};
  const name=names[type][key];let value='공식 연동 중',change='상세 보기',sub='관측치 확인 중',spark='';
  if(spread){const a=commonSpread(key);if(a.length>=2){const last=a.at(-1),prev=a.at(-2);value=signed(last.bp)+'bp';change=signed(Math.round((last.bp-prev.bp)*10)/10)+'bp';sub='🇺🇸 미국 · '+mlListDay(last.date)+' 기준 · 이전 관측 대비';spark=miniSVG(a.slice(-60).map(p=>p.bp))}}
  else{const c=state.curves[key],tenors=TENORS[key];if(c?.snapshots?.length){const now=c.snapshots.at(-1);value=tenors.length+'개 만기';change='곡선 보기';sub=({US:'🇺🇸',KR:'🇰🇷',JP:'🇯🇵'})[key]+' '+TNAME[key]+' · '+mlListDay(now.date)+' 기준';spark=miniSVG(tenors.map(t=>now.rates[t]));}}
  if(!spark)spark=miniSVG(null);
- return `<button type="button" class="metric-row ml-v410-analysis-row" data-v410-type="${type}" data-v410-key="${key}" title="${name} 상세 분석 열기"><span class="metric-name">${name}<span class="metric-sub">${sub}</span>${typeof window.mlRefreshBadge==='function' && sub.includes(' 기준') ? window.mlRefreshBadge({id:type==='spread'?'SPREAD_US':'CURVE_'+key,region:type==='spread'?'US':key,real:true,name:name}) : ''}</span><span class="row-mini ml-v410-mini">${spark}</span><span class="metric-value">${value}</span><span class="metric-chg ml-v410-link">${change}</span></button>`;
+ return `<button type="button" class="metric-row ml-v410-analysis-row" data-v410-type="${type}" data-v410-key="${key}" title="${name} 상세 분석 열기"><span class="metric-name">${name}<span class="metric-sub">${sub}</span>${typeof window.mlRefreshBadge==='function' && sub.includes(' 기준') ? (analysisNotice(type,key)||window.mlRefreshBadge({id:type==='spread'?'SPREAD_US':'CURVE_'+key,officialFile:type==='spread'?(window.mlOfficialSnapshot.retained('us10y.json')?'us10y.json':(key==='2Y'?'us2y.json':'us3m.json')):'curve_'+key.toLowerCase()+'.json',region:type==='spread'?'US':key,real:true,name:name})) : ''}</span><span class="row-mini ml-v410-mini">${spark}</span><span class="metric-value">${value}</span><span class="metric-chg ml-v410-link">${change}</span></button>`;
 }
 function refreshAnalysisRows(){
  const page=document.getElementById('sectors'),listing=document.getElementById('catalog-list'),heading=document.getElementById('catalog-heading');
@@ -91,13 +92,13 @@ function addLauncher(){
 function bar(){return `<div class="ml-tabs"><button type="button" data-section="spread" aria-pressed="${state.section==='spread'}">장단기 금리차</button><button type="button" data-section="curve" aria-pressed="${state.section==='curve'}">국채 수익률곡선</button></div>`}
 function options(values,current,attr){return `<div class="ml-options">${values.map(([v,label])=>`<button type="button" ${attr}="${v}" aria-pressed="${v===current}">${label}</button>`).join('')}</div>`}
 function pending(title,body){return `<div class="ml-pending"><b>${safe(title)}</b><div style="margin-top:7px">${body}</div></div>`}
-function fetchJson(url){return fetch(url+'?t='+Date.now(),{cache:'no-store'}).then(r=>{if(!r.ok)throw Error(`HTTP ${r.status}`);return r.json()})}
+function fetchJson(url){return window.mlOfficialFetch(url+'?t='+Date.now(),{cache:'no-store'}).then(r=>{if(!r.ok)throw Error(`HTTP ${r.status}`);return r.json()})}
 function validateYield(obj,id){if(obj?.series!==id||!Array.isArray(obj.points)||obj.points.length<30)throw Error(`${id} 데이터 형식 오류`);
  const arr=obj.points.filter(p=>/^\d{4}-\d{2}-\d{2}$/.test(p.date)&&Number.isFinite(p.value)&&p.value>=0&&p.value<=30).sort((a,b)=>a.date.localeCompare(b.date));
- if(arr.length<30)throw Error(`${id}: 공식 관측치 부족`);return arr}
+ if(arr.length!==obj.points.length||arr.length<30)throw Error(`${id}: 공식 관측치 부족`);return arr}
 function validateCurve(data,country){const tenors=TENORS[country];if(!data||data.country!==country||!Array.isArray(data.snapshots)||!Array.isArray(data.tenors)||tenors.some(t=>!data.tenors.includes(t)))throw Error('공식 국가별 수익률곡선 파일의 구성 불일치');
  const snapshots=data.snapshots.filter(s=>/^\d{4}-\d{2}-\d{2}$/.test(s.date)&&tenors.every(t=>Number.isFinite(s.rates?.[t])&&s.rates[t]>=-5&&s.rates[t]<=30)).sort((a,b)=>a.date.localeCompare(b.date));
- if(snapshots.length<2)throw Error('같은 관측일에 확인된 만기별 금리가 부족합니다.');return {...data,snapshots}}
+ if(snapshots.length!==data.snapshots.length||snapshots.length<2)throw Error('같은 관측일에 확인된 만기별 금리가 부족합니다.');return {...data,snapshots}}
 let activeLoad=null;
 async function load(){if(activeLoad)return activeLoad;
  activeLoad=(async()=>{const requests=[];
@@ -292,7 +293,7 @@ function mountCurveHover(){const wrap=document.querySelector('#ml-curve-plot'),t
  const box=wrap.getBoundingClientRect();tip.style.left=Math.max(3,Math.min(box.width-160,e.clientX-box.left+10))+'px';
  });rect.addEventListener('pointerleave',()=>tip.style.display='none')})}
 function render(){if(!root.classList.contains('open'))return;
- let content=bar();if(!state.loaded){content+='<div class="ml-loading">공식 금리 파일을 확인하는 중…</div>'}else content+=state.section==='spread'?renderSpread():renderCurve();
+ let content=bar();if(!state.loaded){content+='<div class="ml-loading">공식 금리 파일을 확인하는 중…</div>'}else {const spread=state.section==='spread';content+=(spread?commonSpread(state.spread).length>=2:!!state.curves[state.country])?analysisNotice(state.section,spread?state.spread:state.country):'';content+=spread?renderSpread():renderCurve();}
  html('#ml-analysis-content',content);
  document.querySelectorAll('#ml-analysis-content button[data-section]').forEach(b=>b.addEventListener('click',()=>{state.section=b.dataset.section;render()}));
  ['spread','period','country','baseline'].forEach(attr=>document.querySelectorAll(`#ml-analysis-content button[data-${attr}]`).forEach(b=>b.addEventListener('click',()=>{state[attr]=b.dataset[attr];render()})));

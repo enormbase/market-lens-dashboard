@@ -4,7 +4,7 @@
   'use strict';
   async function loadOfficialTONA(){
     try{
-      const resp=await fetch('data/tona.json?ts='+Date.now(),{cache:'no-store'});
+      const resp=await window.mlOfficialFetch('data/tona.json?ts='+Date.now(),{cache:'no-store'});
       if(!resp.ok)throw Error('TONA JSON not deployed');
       const payload=await resp.json();
       if(payload.series!=='TONA'||payload.db!=='FM01'||payload.code!=='STRDCLUCON'||
@@ -19,6 +19,7 @@
          payload.as_of!==points.at(-1).date||
          points.some((p,i)=>i>0&&p.date===points[i-1].date))
         throw Error('TONA observation or as_of inconsistency');
+      if(points.length!==payload.points.length)throw Error('Official observation loss');
       const last=points.at(-1);
       if(!BY_ID.TONA){
         add('TONA','일본 TONA(무담보 콜금리 익일물)','금리·채권·신용시장','JP',

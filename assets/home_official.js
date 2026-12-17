@@ -82,10 +82,12 @@
   function rateRow([id,label]) {
     const d = BY_ID[id];
     if (!official(d)) {
-      return `<div class="ml-ho-rate"><span class="ml-ho-name">${esc(label)}</span><span class="ml-ho-wait">공식 연동 확인 중</span></div>`;
+      return `<div class="ml-ho-rate"><span class="ml-ho-name">${esc(label)}</span><span class="ml-ho-wait">공식 자료 확인 필요 · —</span></div>`;
     }
     const current = formatRate(d);
-    return `<button class="ml-ho-rate" type="button" data-ml-ho-id="${esc(id)}" aria-label="${esc(d.name)} 상세 보기"><span class="ml-ho-name">${esc(label)}<small class="ml-ho-date">${(d.id==='RBA'||d.id==='ECB')?'적용일':'관측일'} ${esc(d.asOf)}</small></span><span class="ml-ho-value">${esc(current)}</span></button>`;
+    const badge=window.mlRefreshBadge?.(d)||'';
+    const warning=badge.includes('ml-checked-good')?'':badge;
+    return `<button class="ml-ho-rate" type="button" data-ml-ho-id="${esc(id)}" aria-label="${esc(d.name)} 상세 보기"><span class="ml-ho-name">${esc(label)}<small class="ml-ho-date">${(d.id==='RBA'||d.id==='ECB')?'적용일':'관측일'} ${esc(d.asOf)}</small>${warning}</span><span class="ml-ho-value">${esc(current)}</span></button>`;
   }
   function render() {
     const countryHTML = groups.map(g=>`<div class="ml-ho-country"><h3>${esc(g.country)}</h3>${g.list.map(rateRow).join('')}</div>`).join('');

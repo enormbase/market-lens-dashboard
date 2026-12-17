@@ -4,7 +4,7 @@
   'use strict';
   async function loadESTR(){
     try{
-      const res=await fetch('data/estr.json?ts='+Date.now(),{cache:'no-store'});
+      const res=await window.mlOfficialFetch('data/estr.json?ts='+Date.now(),{cache:'no-store'});
       if(!res.ok)throw Error('ECB €STR official file unavailable');
       const j=await res.json();
       if(j.series!=='ESTR'||j.country!=='EA'||j.series_key!=='EST.B.EU000A2X2A25.WT'||

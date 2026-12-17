@@ -5,7 +5,11 @@ from pathlib import Path
 import update_pboc_7day as u
 import audit_marketlens_v4171 as audit
 
-SEED=json.loads(u.DATA_PATH.read_text())
+LIVE=json.loads(u.DATA_PATH.read_text())
+SEED=copy.deepcopy(LIVE)
+SEED['latest_checked_notice']=copy.deepcopy(u.ARCHIVE_HEAD)
+# Keep only immutable archive volumes for the historical fixture.
+SEED['post_reform_volume_only']=SEED['post_reform_volume_only'][:1]
 TODAY=dt.date(2026,12,17)
 ANCHOR=u.ARCHIVE_HEAD['source_url']
 NEW=u.ROOT+'2026121709000012345/index.html'
@@ -33,6 +37,9 @@ def fixture(new=None,new_number=245,fail=False,missing_anchor=False,head_changes
     return f,calls
 
 class Test(unittest.TestCase):
+    def test_live_saved_data(self):
+        today=dt.date.today()
+        self.assertIs(u.validate(LIVE,today),LIVE)
     def test_seed(self): self.assertIs(u.validate(SEED,TODAY),SEED)
     def invalid(self,mut):
         data=copy.deepcopy(SEED);mut(data)
@@ -68,7 +75,7 @@ class Test(unittest.TestCase):
     def test_stale_notice(self):
         f,_=fixture();self.assertRaises(ValueError,u.collect,SEED,f,dt.date(2026,12,25))
     def test_archive_audit_no_stale_rate_warning(self):
-        res=audit.check_file(u.DATA_PATH,TODAY,7,u.DATA_PATH.parent);self.assertFalse(res['errors']);self.assertFalse(res['warnings']);self.assertTrue(res['covered'])
+        today=dt.date.fromisoformat(LIVE['latest_checked_notice']['publication_date']);res=audit.check_file(u.DATA_PATH,today,7,u.DATA_PATH.parent);self.assertFalse(res['errors']);self.assertFalse(res['warnings']);self.assertTrue(res['covered'])
     def test_rollback_audit(self):
         f,_=fixture(article('2026-12-17',245,'2026年12月17日中国人民银行开展了535亿元隔夜逆回购操作。'));d=u.collect(SEED,f,TODAY);self.assertRaises(ValueError,u.preserve,d,SEED)
 

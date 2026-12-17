@@ -12,13 +12,8 @@ from pathlib import Path
 def run(root, screenshots=None):
     from playwright.sync_api import sync_playwright
     html=(root/'index.html').read_text(encoding='utf-8')
-    files={str(f.relative_to(root)):json.loads(f.read_text(encoding='utf-8')) for f in (root/'data').glob('*.json')}
-    # The deployed status manifest is not tracked in the source ZIP. Simulate
-    # two outcomes only inside the browser fixture, never in operational JSON.
-    now=datetime.now(timezone(timedelta(hours=9)))
-    files['data/refresh_status.json']={'schema':1,'checked_at_kst':now.isoformat(),'date_kst':now.date().isoformat(),'files':{'cd91.json':{'audit_ok':True,'collector_outcome':'success'},'call_kr.json':{'audit_ok':True,'collector_outcome':'failure'}}}
-    init='<script>const mlFixture='+json.dumps(files,ensure_ascii=True).replace('</','<\\/')+r'''; window.fetch=async function(u){const k=String(u).split('?')[0].replace(/^\.\//,'');return {ok:k in mlFixture,json:async()=>structuredClone(mlFixture[k])};};</script>'''
-    html=html.replace('<head>','<head>'+init,1)
+    from test_marketlens_snapshot_fixture import payload,open_page
+    files=payload(root,{'cd91.json':(True,'success'),'call_kr.json':(True,'failure')})
     html=re.sub(r'<script src="([^"]+)"></script>',lambda m:'<script>'+(root/m[1]).read_text(encoding='utf-8')+'</script>',html)
     html=re.sub(r'<link[^>]*href="(assets/[^\"]+\.css)"[^>]*>',lambda m:'<style>'+(root/m[1]).read_text(encoding='utf-8')+'</style>',html)
     checks=[]; errors=[]
@@ -29,10 +24,9 @@ def run(root, screenshots=None):
         exe=os.getenv('MARKETLENS_CHROMIUM') or shutil.which('chromium') or shutil.which('chromium-browser')
         b=p.chromium.launch(executable_path=exe,headless=True,args=['--no-sandbox'])
         page=b.new_page(viewport={'width':1440,'height':1000})
-        page.route('**/*',lambda r:r.abort())
         page.on('pageerror',lambda e:errors.append(str(e)))
         page.on('dialog',lambda d:d.accept())
-        page.set_content(html,wait_until='load')
+        open_page(page,html,files)
         page.wait_for_function("D.filter(x=>x.real).length>=30")
         page.wait_for_timeout(150)
         ev=page.evaluate

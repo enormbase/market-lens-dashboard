@@ -197,7 +197,7 @@
     if(connected&&p.length>1)hoverChart(p);
   };
   // Decision retrieval is independent of the existing BIS loader.
-  fetch('data/boj_decision.json?ts='+Date.now(),{cache:'no-store'})
+  window.mlOfficialFetch('data/boj_decision.json?ts='+Date.now(),{cache:'no-store'})
     .then(r=>{if(!r.ok)throw Error('BOJ decision HTTP '+r.status);return r.json();})
     .then(j=>{
       if(j?.series!=='BOJ_MEETING'||j.country!=='JP'||j.calendar_url!==CALENDAR_URL||j.archive_url!==ARCHIVE_URL||!validMeeting(j.latest_confirmed)||!validMeeting(j.last_change_decision)||!exactDate(j.next_meeting)||!exactDate(j.next_meeting_start)||j.next_meeting_start<=j.latest_confirmed.date||j.next_meeting_start>j.next_meeting)throw Error('Invalid BOJ decision JSON');

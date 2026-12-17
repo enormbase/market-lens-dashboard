@@ -57,7 +57,7 @@
   }
  async function install(){
   try{
-   const resp=await fetch('data/curve_kr.json?ts='+Date.now(),{cache:'no-store'});
+   const resp=await window.mlOfficialFetch('data/curve_kr.json?ts='+Date.now(),{cache:'no-store'});
    if(!resp.ok)throw Error('공식 데이터 파일 HTTP '+resp.status);
    const data=await resp.json(),rows=verified(data),built=[];
    // Validate ALL 8 source tenors before changing ANY individual indicator.

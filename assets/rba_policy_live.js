@@ -147,7 +147,7 @@
   };
   async function loadMeeting(){
     try{
-      const resp=await fetch('data/rba_decision.json?ts='+Date.now(),{cache:'no-store'});
+      const resp=await window.mlOfficialFetch('data/rba_decision.json?ts='+Date.now(),{cache:'no-store'});
       if(!resp.ok)throw Error('RBA decision JSON HTTP '+resp.status);
       const info=await resp.json();
       if(info.series!=='RBA_DECISION'||info.country!=='AU'||!validSchedule(info)||!validMeeting(info.last_change_decision))
@@ -210,7 +210,7 @@
 
   async function load(){
     try {
-      const response=await fetch('data/rba_policy.json?ts='+Date.now(),{cache:'no-store'});
+      const response=await window.mlOfficialFetch('data/rba_policy.json?ts='+Date.now(),{cache:'no-store'});
       if(!response.ok)throw Error('RBA official JSON not available (HTTP '+response.status+')');
       const j=await response.json();
       if(j.series!=='RBA_POLICY'||j.country!=='AU'||j.frequency!=='policy_effective_dates'||!Array.isArray(j.points)||j.points.length<20)

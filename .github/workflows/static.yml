@@ -382,7 +382,8 @@ jobs:
           git clean -f -- data/
           # Fail closed if the previous commit also fails structural validation.
           # Retain the candidate audit log for refresh badges (all false on rollback).
-          python3 audit_marketlens_v4171.py --data-dir data --baseline-dir "$RUNNER_TEMP/marketlens_prior_data"
+          python3 audit_marketlens_v4171.py --data-dir data --baseline-dir "$RUNNER_TEMP/marketlens_prior_data" > "$RUNNER_TEMP/marketlens_restored_audit.log" 2>&1 || { cat "$RUNNER_TEMP/marketlens_restored_audit.log"; exit 1; }
+          cat "$RUNNER_TEMP/marketlens_restored_audit.log"
       - name: Commit updated data, if any
         run: |
           git add data/us3m.json data/us2y.json data/us5y.json data/us10y.json data/us30y.json data/fed_target.json data/fomc_decision.json
@@ -481,7 +482,7 @@ jobs:
       - name: Publish per-series check status (workflow outcomes and stored JSON validation)
         env:
           ML_AUDIT_RESULT: ${{ steps.marketlens_data_audit.outcome }}
-          ML_SOURCE_US: ${{ steps.treasury_rates.outcome }}
+          ML_SOURCE_US: ${{ steps.treasury_rates.outcome == 'success' && steps.us_curve_consistency.outcome != 'success' && 'failure' || steps.treasury_rates.outcome }}
           ML_SOURCE_JP: ${{ steps.jp_curve.outcome }}
           ML_SOURCE_KR: ${{ steps.kr_curve.outcome }}
           ML_SOURCE_BOK: ${{ steps.bok_rate.outcome }}
@@ -509,8 +510,12 @@ jobs:
           ML_SOURCE_CGB10: ${{ steps.cgb10_chinabond.outcome }}
         run: |
           mkdir -p _site/data _site/assets
-          cp assets/refresh_badges.js _site/assets/
-          python3 generate_marketlens_check_status.py --audit-log "$RUNNER_TEMP/marketlens_audit.log" --output _site/data/refresh_status.json
+          cp assets/official_snapshot.js assets/refresh_badges.js _site/assets/
+          audit_args=()
+          if [ "$ML_AUDIT_RESULT" = failure ]; then
+            audit_args+=(--stored-audit-log "$RUNNER_TEMP/marketlens_restored_audit.log")
+          fi
+          python3 generate_marketlens_check_status.py --audit-log "$RUNNER_TEMP/marketlens_audit.log" "${audit_args[@]}" --output _site/data/refresh_status.json
           test -s _site/assets/refresh_badges.js && test -s _site/data/refresh_status.json
           grep -q 'assets/refresh_badges.js' _site/index.html
       # ML_V43071: refuse incomplete artifacts before Pages upload.

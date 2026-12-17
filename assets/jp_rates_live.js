@@ -12,7 +12,7 @@
   };
   async function loadJGB(){
     try{
-      const res=await fetch('data/curve_jp.json?ts='+Date.now(),{cache:'no-store'});
+      const res=await window.mlOfficialFetch('data/curve_jp.json?ts='+Date.now(),{cache:'no-store'});
       if(!res.ok)throw Error('MOF curve_jp.json not available');
       const doc=await res.json();
       if(doc.series!=='JP_CURVE'||doc.country!=='JP'||
@@ -58,7 +58,7 @@
   }
   async function loadBOJ(){
     try{
-      const res=await fetch('data/boj_policy.json?ts='+Date.now(),{cache:'no-store'});
+      const res=await window.mlOfficialFetch('data/boj_policy.json?ts='+Date.now(),{cache:'no-store'});
       if(!res.ok)throw Error('BIS Japan BOJ_POLICY JSON not deployed');
       const doc=await res.json();
       if(doc.series!=='BOJ_POLICY'||!Array.isArray(doc.points)||doc.points.length<200)

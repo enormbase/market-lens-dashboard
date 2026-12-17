@@ -5,7 +5,7 @@
 'use strict';
 async function loadPBOCOvernight(){
   try{
-    const response=await fetch('data/pboc_overnight.json?ts='+Date.now(),{cache:'no-store'});
+    const response=await window.mlOfficialFetch('data/pboc_overnight.json?ts='+Date.now(),{cache:'no-store'});
     if(!response.ok)throw Error('PBOC overnight JSON HTTP '+response.status);
     const doc=await response.json();
     if(doc.series!=='PBOC_ON'||doc.country!=='CN'||

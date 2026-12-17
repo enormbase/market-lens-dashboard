@@ -4,7 +4,7 @@
   'use strict';
   async function loadBund10(){
     try{
-      const response=await fetch('data/bund10.json?ts='+Date.now(),{cache:'no-store'});
+      const response=await window.mlOfficialFetch('data/bund10.json?ts='+Date.now(),{cache:'no-store'});
       if(!response.ok)throw Error('Bundesbank verified JSON HTTP '+response.status);
       const doc=await response.json();
       if(doc.series!=='BUND10'||doc.country!=='DE'||
@@ -36,7 +36,7 @@
       if(document.getElementById('detail-cover')?.classList.contains('open')&&detailId==='BUND10')openDetail('BUND10');
       console.info('Bundesbank official 10Y Bund:',last,d.value+'%',doc.points.length);
     }catch(error){
-      console.warn('Official German 10Y Bund not connected; retaining clearly labeled demonstration state:',error.message||error);
+      console.warn('Official German 10Y Bund not connected; official data unavailable; no demo quote:',error.message||error);
     }
   }
   loadBund10();
