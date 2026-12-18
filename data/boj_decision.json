@@ -23,8 +23,8 @@
     "previous_statement_url": "https://www.boj.or.jp/en/mopo/mpmdeci/mpr_2026/k260731a.pdf",
     "first_bis_observation_date": "2026-09-24"
   },
-  "next_meeting": "2026-12-18",
-  "next_meeting_start": "2026-12-17",
+  "next_meeting": "2027-01-22",
+  "next_meeting_start": "2027-01-21",
   "calendar_url": "https://www.boj.or.jp/en/mopo/mpmsche_minu/index.htm",
   "archive_url": "https://www.boj.or.jp/en/mopo/mpmsche_minu/past.htm",
   "latest_opinions": {
@@ -46,5 +46,16 @@
     "meeting_date": "2026-10-30",
     "release_date": "2026-12-23",
     "url": null
+  },
+  "pending_meeting": {
+    "date": "2026-12-18",
+    "action": "hike",
+    "before": 1.25,
+    "after": 1.5,
+    "change_bp": 25.0,
+    "effective_date": "2026-12-21",
+    "statement_url": "https://www.boj.or.jp/en/mopo/mpmdeci/mpr_2026/k261218a.pdf",
+    "previous_statement_url": "https://www.boj.or.jp/en/mopo/mpmdeci/mpr_2026/k261030a.pdf",
+    "series_as_of": "2026-12-15"
   }
 }

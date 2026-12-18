@@ -6,7 +6,7 @@
   "unit": "percent",
   "date_type": "repo transaction date (effectiveDate)",
   "frequency": "US repo business day",
-  "as_of": "2026-12-16",
+  "as_of": "2026-12-17",
   "points": [
     {
       "date": "2018-04-02",
@@ -8707,6 +8707,10 @@
     {
       "date": "2026-12-16",
       "value": 4.18
+    },
+    {
+      "date": "2026-12-17",
+      "value": 4.17
     }
   ]
 }
