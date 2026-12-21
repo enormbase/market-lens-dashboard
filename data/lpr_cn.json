@@ -10,7 +10,7 @@
     "2026-11-20": "https://www.chinamoney.com.cn/chinese/rdgz/20261120/3453464.html"
   },
   "cfets_latest_independently_verified_date": "2026-11-20",
-  "as_of": "2026-11-20",
+  "as_of": "2026-12-21",
   "start_date": "2019-08-20",
   "unit": "percent_per_annum",
   "frequency": "monthly_announcement_only",
@@ -452,6 +452,11 @@
     },
     {
       "date": "2026-11-20",
+      "lpr_1y": 3.0,
+      "lpr_5y_plus": 3.5
+    },
+    {
+      "date": "2026-12-21",
       "lpr_1y": 3.0,
       "lpr_5y_plus": 3.5
     }
