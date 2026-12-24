@@ -6,7 +6,7 @@
   "unit": "percent",
   "date_type": "unsecured federal funds transaction date (effectiveDate)",
   "frequency": "US federal funds business day",
-  "as_of": "2026-12-22",
+  "as_of": "2026-12-23",
   "points": [
     {
       "date": "2016-03-01",
@@ -10870,6 +10870,10 @@
     },
     {
       "date": "2026-12-22",
+      "value": 4.14
+    },
+    {
+      "date": "2026-12-23",
       "value": 4.14
     }
   ]
