@@ -19267,12 +19267,12 @@
     }
   ],
   "latest_checked_notice": {
-    "source_url": "https://www.pbc.gov.cn/zhengcehuobisi/125207/125213/125431/125475/2026122808504323131/index.html",
-    "announcement": "2026-253",
-    "publication_date": "2026-12-28",
+    "source_url": "https://www.pbc.gov.cn/zhengcehuobisi/125207/125213/125431/125475/2026122909001716759/index.html",
+    "announcement": "2026-254",
+    "publication_date": "2026-12-29",
     "status": "other_tenor",
     "reason": "only non-target tenor recognized",
-    "sha256": "8f9d7daadfde9e55a88b09baa0880ec5dd5325c7ba93fda17225db609d379ab7"
+    "sha256": "c4c8a5a99d68b0f024bbfe3cafadede8519d7da1dd4d66df415509d139b49c3d"
   },
   "archive_head_announcement": "2026-244",
   "archive_head_source_url": "https://www.pbc.gov.cn/zhengcehuobisi/125207/125213/125431/125475/2026121608502130845/index.html",
